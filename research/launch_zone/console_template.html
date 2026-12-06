@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>mainship console — simulation</title>
+<style>
+:root{--bg:#0b0b0c;--panel:#121214;--line:#25252a;--ink:#ececec;--mute:#8a8a90;--blue:#4d6bff;--amber:#e8a33a;--red:#e05252;--green:#4cb879;
+--sans:"Helvetica Neue",Helvetica,Arial,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+.k{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+header{height:52px;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:500;letter-spacing:-.02em}.logo svg{width:20px;height:20px}
+.chip{font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;padding:3px 8px;border:1px solid currentColor;border-radius:2px}
+.sim{color:var(--amber)}
+.stats{margin-left:auto;display:flex;gap:16px;font-family:var(--mono);font-size:12px}
+.stats b{font-weight:600}.stats .a b{color:var(--red)}
+main{display:grid;grid-template-columns:1fr 380px;height:calc(100% - 52px - 58px)}
+@media(max-width:900px){footer{position:sticky;bottom:0;background:var(--bg);z-index:5}.sim .long{display:none}.logo{font-size:14px;white-space:nowrap}main{grid-template-columns:1fr;height:auto}.mapwrap{height:62vh!important}.side{height:auto!important;border-left:0!important;border-top:1px solid var(--line)}.stats span:not(.a){display:none}}
+.mapwrap{position:relative;height:100%;min-height:320px}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+.zoom{position:absolute;top:12px;left:12px;display:flex;border:1px solid var(--line);background:rgba(11,11,12,.85)}
+.zoom button{background:none;border:0;color:var(--mute);font-family:var(--mono);font-size:11px;padding:7px 10px;cursor:pointer}
+.zoom button.on{color:var(--ink);background:var(--line)}
+.legend{position:absolute;left:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:12px;font-family:var(--mono);font-size:10.5px;color:var(--mute);background:rgba(11,11,12,.8);padding:7px 10px;border:1px solid var(--line)}
+.legend i{display:inline-block;width:8px;height:8px;margin-right:5px;vertical-align:0}
+.side{border-left:1px solid var(--line);height:100%;overflow:auto;display:flex;flex-direction:column}
+.sec{padding:14px 14px 4px}
+.card{border:1px solid var(--line);background:var(--panel);margin:0 14px 10px;padding:12px;border-left:3px solid var(--mute);transition:opacity .3s}
+.card.alert{border-left-color:var(--red)}.card.track{border-left-color:var(--mute)}.card.rej{opacity:.55}.card.ok{border-left-color:var(--green)}.card.ended{opacity:.6}
+.card .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.card h3{margin:0;font-size:16px;font-weight:500;letter-spacing:-.01em}
+.card .tag{font-family:var(--mono);font-size:10px;letter-spacing:.08em;padding:2px 6px;border-radius:2px}
+.tag.alert{background:var(--red);color:#fff}.tag.track{border:1px solid var(--mute);color:var(--mute)}.tag.rej{border:1px solid var(--mute);color:var(--mute)}.tag.ok{background:var(--green);color:#0b0b0c}.tag.ended{border:1px solid var(--mute);color:var(--mute)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 10px;margin:12px 0 10px}
+.grid div span{display:block;font-family:var(--mono);font-size:10px;color:var(--mute);letter-spacing:.06em}
+.grid div b{font-weight:500;font-size:14px;font-variant-numeric:tabular-nums}
+.zoneline{font-size:13px;color:#cfcfd3;border-top:1px solid var(--line);padding-top:9px;margin-top:2px}
+.zoneline b{color:var(--blue);font-weight:500}
+.btns{display:flex;gap:8px;margin-top:10px}
+.btns button{flex:1;height:32px;font:inherit;font-size:13px;border-radius:2px;cursor:pointer;border:1px solid var(--line);background:none;color:var(--ink)}
+.btns button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.note{font-size:12.5px;color:var(--mute);margin-top:8px}
+.log{font-family:var(--mono);font-size:11px;color:var(--mute);padding:0 14px 14px;line-height:1.7}
+.log b{color:var(--ink);font-weight:500}
+footer{height:58px;border-top:1px solid var(--line);display:flex;align-items:center;gap:12px;padding:0 16px}
+footer button{background:none;border:1px solid var(--line);color:var(--ink);height:34px;min-width:40px;font-family:var(--mono);font-size:12px;cursor:pointer;border-radius:2px}
+footer button.on{background:var(--line)}
+footer input{flex:1;accent-color:var(--blue)}
+#clock{font-family:var(--mono);font-size:13px;min-width:70px}
+.empty{color:var(--mute);font-size:13px;padding:0 14px 12px}
+</style></head><body>
+<header>
+  <div class="logo"><svg viewBox="180 180 664 664" fill="none"><path d="M512 512 C512 330 330 330 330 512 C330 694 512 694 512 512 C512 330 694 330 694 512 C694 694 512 694 512 512" stroke="currentColor" stroke-width="70" stroke-linecap="round" transform="translate(512 512) scale(1.5) translate(-512 -512)"/></svg>mainship console</div>
+  <span class="chip sim">SIM<span class="long">ULATION · NOT LIVE</span></span>
+  <div class="stats"><span class="a">ALERTS <b id="nA">0</b></span><span>TRACKING <b id="nT">0</b></span><span>REJECTED <b id="nR">0</b></span><span>CAMERAS <b>5</b></span></div>
+</header>
+<main>
+  <div class="mapwrap" id="mw"><canvas id="map"></canvas>
+    <div class="zoom" id="zoom"><button data-r="2.2">2 km</button><button data-r="12">12 km</button><button data-r="70">70 km</button></div>
+    <div class="legend"><span><i style="background:var(--red)"></i>alert</span><span><i style="background:var(--mute)"></i>tracking / rejected</span><span><i style="background:var(--blue);opacity:.6"></i>est. launch zone</span><span><i style="background:var(--green)"></i>camera</span></div>
+  </div>
+  <aside class="side">
+    <div class="sec k">Tracks</div><div id="cards"></div>
+    <div class="sec k">Event log</div><div class="log" id="log"></div>
+  </aside>
+</main>
+<footer><button id="play">❚❚</button><button class="sp" data-s="1">1×</button><button class="sp on" data-s="4">4×</button><button class="sp" data-s="10">10×</button>
+<input type="range" id="scrub" min="0" max="100" step="0.1" value="0"><span id="clock">T+00:00</span></footer>
+<script>
+const S=__SCENARIO__;
+const CONFIRM=3; // seconds a track must persist before it can alert
+const PATTERN={quadcopter:"slow / hovering",delta_owa:"straight transit",fpv_quad:"fast, low",fixed_wing_recon:"straight transit",bird:"flapping (bird-like)"};
+const cv=document.getElementById('map'),cx=cv.getContext('2d');let R=2.2,T=0,play=true,speed=4,decided={},focus=null;
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const C={bg:css('--bg'),line:css('--line'),ink:css('--ink'),mute:css('--mute'),blue:css('--blue'),red:css('--red'),green:css('--green'),amber:css('--amber')};
+function size(){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;cv.width=r.width*d;cv.height=r.height*d;cx.setTransform(d,0,0,d,0,0)}
+addEventListener('resize',()=>{size();draw()});
+const W=()=>cv.getBoundingClientRect().width,H=()=>cv.getBoundingClientRect().height;
+let ctr=[0,0];
+function P(x,y){const s=Math.min(W(),H())/2/(R*1000)*0.92;return[W()/2+(x-ctr[0])*s,H()/2-(y-ctr[1])*s]}
+const at=(tr,t)=>tr.pts.filter(p=>p[0]<=t);
+const snap=(tr,t)=>{let s=null;for(const q of tr.snaps)if(q.t<=t)s=q;return s};
+function status(tr,t){if(t<tr.start)return null;
+  if(tr.kind==='bird')return t>=tr.rejected_at?'rej':'track';
+  if(decided[tr.id]==='dismiss')return 'rej';
+  if(t>tr.end)return 'ended';
+  if(decided[tr.id]==='confirm')return 'ok';
+  return t-tr.start>=CONFIRM&&snap(tr,t)?'alert':'track'}
+function draw(){
+  const w=W(),h=H();cx.clearRect(0,0,w,h);
+  // rings
+  const step=(R>30?10:R>6?2:0.5)*(W()<600?2:1);cx.lineWidth=1;cx.font='10px ui-monospace,Menlo,monospace';
+  for(let r=step;r<=R*1.6;r+=step){const[a,b]=P(0,0),[c]=P(r*1000,0);cx.strokeStyle=C.line;cx.beginPath();cx.arc(a,b,c-a,0,7);cx.stroke();cx.fillStyle=C.mute;cx.fillText(r+' km',c+4,b-4)}
+  const[sx,sy]=P(0,0);cx.strokeStyle=C.ink;cx.lineWidth=1.5;cx.strokeRect(sx-6,sy-6,12,12);cx.fillStyle=C.ink;cx.fillText('SITE',sx+10,sy+14);
+  for(const c of S.cams){const[x,y]=P(c[0],c[1]);cx.fillStyle=C.green;cx.beginPath();cx.moveTo(x,y-6);cx.lineTo(x+5,y+4);cx.lineTo(x-5,y+4);cx.fill()}
+  // north arrow
+  cx.fillStyle=C.mute;cx.fillText('N ↑',w-34,22);
+  for(const tr of S.tracks){const st=status(tr,T);if(!st)continue;const pts=at(tr,T);if(!pts.length)continue;
+    const col=st==='alert'?C.red:st==='ok'?C.green:C.mute;
+    const sn=snap(tr,T);
+    if(sn&&st!=='rej'){cx.fillStyle='rgba(77,107,255,.13)';cx.strokeStyle='rgba(77,107,255,.7)';cx.lineWidth=1;cx.beginPath();sn.zone.forEach((p,i)=>{const[x,y]=P(p[0],p[1]);i?cx.lineTo(x,y):cx.moveTo(x,y)});cx.closePath();cx.fill();cx.stroke();
+      const[lx,ly]=P(sn.likely[0],sn.likely[1]);cx.strokeStyle=C.blue;cx.lineWidth=2;cx.beginPath();cx.moveTo(lx-5,ly-5);cx.lineTo(lx+5,ly+5);cx.moveTo(lx+5,ly-5);cx.lineTo(lx-5,ly+5);cx.stroke();
+      const f=pts[0],[fx,fy]=P(f[1],f[2]);cx.setLineDash([4,4]);cx.strokeStyle='rgba(77,107,255,.6)';cx.beginPath();cx.moveTo(fx,fy);cx.lineTo(lx,ly);cx.stroke();cx.setLineDash([])}
+    cx.strokeStyle=col;cx.globalAlpha=st==='ended'||st==='rej'?.45:1;cx.lineWidth=2;cx.beginPath();pts.forEach((p,i)=>{const[x,y]=P(p[1],p[2]);i?cx.lineTo(x,y):cx.moveTo(x,y)});cx.stroke();
+    const l=pts[pts.length-1],[x,y]=P(l[1],l[2]);cx.fillStyle=col;cx.beginPath();cx.arc(x,y,st==='alert'?5:4,0,7);cx.fill();
+    if(st==='alert'){cx.strokeStyle=col;cx.globalAlpha=.5+.5*Math.sin(Date.now()/180);cx.beginPath();cx.arc(x,y,11,0,7);cx.stroke()}
+    cx.globalAlpha=1;cx.fillStyle=col;cx.font='11px ui-monospace,Menlo,monospace';cx.fillText('#'+tr.id+' '+(st==='rej'?'rejected':tr.label),x+10,y-8);cx.globalAlpha=1}
+}
+const fmt=s=>'T+'+String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0');
+function cards(){
+  let nA=0,nT=0,nR=0,html='';
+  const live=S.tracks.filter(t=>T>=t.start).sort((a,b)=>({alert:0,track:1,ok:2,ended:3,rej:4}[status(a,T)]-{alert:0,track:1,ok:2,ended:3,rej:4}[status(b,T)])||b.start-a.start);
+  for(const tr of live){const st=status(tr,T),sn=snap(tr,T);if(st==='alert')nA++;else if(st==='track')nT++;else if(st==='rej')nR++;
+    const tag={alert:'ALERT',track:'TRACKING',rej:'REJECTED',ok:'CONFIRMED',ended:'TRACK ENDED'}[st];
+    html+=`<div class="card ${st}"><div class="top"><h3>#${tr.id} · ${tr.kind==='bird'?'Bird-like target':(st==='track'&&!sn?'Unknown object':tr.label)}${sn&&st!=='rej'?` <span class="k">${Math.round(sn.conf*100)}%</span>`:''}</h3><span class="tag ${st}">${tag}</span></div>`;
+    if(tr.kind==='bird'){html+=`<div class="note">${st==='rej'?'Wing-flap motion detected → not a drone. No alert raised.':'Checking motion pattern…'}</div></div>`;continue}
+    if(!sn){html+=`<div class="note">Seen by 2+ cameras. Building track — no alert until it persists ${CONFIRM}s.</div></div>`;continue}
+    html+=`<div class="grid"><div><span>SPEED</span><b>${sn.speed} km/h</b></div><div><span>ALT</span><b>${sn.alt} m</b></div><div><span>HEADING</span><b>${String(sn.heading).padStart(3,'0')}°</b></div>
+      <div><span>TO SITE</span><b>${(sn.dist/1000).toFixed(1)} km</b></div><div><span>ETA</span><b>${sn.eta!=null&&st==='alert'?sn.eta+' s':'—'}</b></div><div><span>MOTION</span><b style="font-size:12.5px">${PATTERN[tr.kind]}</b></div></div>
+      <div class="zoneline">Launch zone: <b>bearing ${String(sn.back_brg).padStart(3,'0')}° · ${sn.dmin}–${sn.dmax} km</b> · ±${Math.round(sn.half)}°</div>`;
+    if(st==='alert')html+=`<div class="btns"><button class="pri" onclick="dec(${tr.id},'confirm')">Confirm</button><button onclick="dec(${tr.id},'dismiss')">Dismiss</button><button onclick="zoomTo(${tr.id})">Zone</button></div>`;
+    else html+=`<div class="btns"><button onclick="zoomTo(${tr.id})">Show launch zone</button></div>`;
+    html+='</div>'}
+  document.getElementById('cards').innerHTML=html||'<div class="empty">No targets. Sky clear.</div>';
+  nA_.textContent=nA;nT_.textContent=nT;nR_.textContent=nR;
+  // log
+  const ev=[];for(const tr of S.tracks){if(T>=tr.start)ev.push([tr.start,`<b>#${tr.id}</b> detected on 2+ cameras`]);
+    if(tr.kind==='bird'){if(T>=tr.rejected_at)ev.push([tr.rejected_at,`<b>#${tr.id}</b> rejected · bird-like motion`]);continue}
+    const s0=tr.snaps[0];if(s0&&T>=Math.max(s0.t,tr.start+CONFIRM))ev.push([Math.max(s0.t,tr.start+CONFIRM),`<b>#${tr.id}</b> ALERT · ${tr.label} · launch zone ${String(s0.back_brg).padStart(3,'0')}°`]);
+    if(T>tr.end)ev.push([tr.end,`<b>#${tr.id}</b> track ended`])}
+  ev.sort((a,b)=>b[0]-a[0]);document.getElementById('log').innerHTML=ev.map(e=>fmt(e[0])+'  '+e[1]).join('<br>')||'—';
+}
+const nA_=document.getElementById('nA'),nT_=document.getElementById('nT'),nR_=document.getElementById('nR');
+function dec(id,v){decided[id]=v;cards();draw()}
+function zoomTo(id){const tr=S.tracks.find(t=>t.id===id),sn=snap(tr,T);if(!sn)return;
+  const xs=sn.zone.map(p=>p[0]).concat([0]),ys=sn.zone.map(p=>p[1]).concat([0]);
+  ctr=[(Math.min(...xs)+Math.max(...xs))/2,(Math.min(...ys)+Math.max(...ys))/2];R=Math.max(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys))/2000*1.1;
+  document.querySelectorAll('#zoom button').forEach(b=>b.classList.remove('on'));draw()}
+document.getElementById('zoom').onclick=e=>{const b=e.target.closest('button');if(!b)return;R=+b.dataset.r;ctr=[0,0];document.querySelectorAll('#zoom button').forEach(x=>x.classList.toggle('on',x===b));draw()};
+document.querySelector('#zoom button').classList.add('on');
+const scrub=document.getElementById('scrub');scrub.max=S.duration;
+scrub.oninput=()=>{T=+scrub.value;cards();draw()};
+document.getElementById('play').onclick=e=>{play=!play;e.target.textContent=play?'❚❚':'▶';if(play&&T>=S.duration){T=0}};
+document.querySelectorAll('.sp').forEach(b=>b.onclick=()=>{speed=+b.dataset.s;document.querySelectorAll('.sp').forEach(x=>x.classList.toggle('on',x===b))});
+let last=performance.now(),lastCards=0;
+function loop(now){const dt=(now-last)/1000;last=now;if(play){T=Math.min(S.duration,T+dt*speed);if(T>=S.duration){play=false;document.getElementById('play').textContent='▶'}}
+  scrub.value=T;document.getElementById('clock').textContent=fmt(T);if(now-lastCards>250){cards();lastCards=now}draw();requestAnimationFrame(loop)}
+size();cards();requestAnimationFrame(loop);
+</script></body></html>

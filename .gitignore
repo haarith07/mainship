@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+models/*
+!models/MANIFEST.sha256
+!models/cls_types.json
+data/
+site/
+*.db
+users.yaml
+calibration.yaml
+*.pem
+*.key
+.env

@@ -1,0 +1,13 @@
+numpy>=1.26
+opencv-python-headless>=4.9
+pyyaml>=6
+pillow>=10       # synthetic test site rendering
+fastapi>=0.110
+opentelemetry-api!=1.46.0   # 1.46.0 (4 Dec 2026) changed get_logger(); fastapi's telemetry middleware then raises TypeError on every request
+uvicorn[standard]>=0.29
+onnxruntime>=1.17   # drone-type classifier
+# for the trained detector: rfdetr (Apache 2.0). ultralytics only for research comparisons:
+# rfdetr>=1.7
+# ultralytics>=8.3
+# for tests:
+# pytest>=8

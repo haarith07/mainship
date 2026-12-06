@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>mainship · sign in</title>
+<style>
+:root{--bg:#0b0b0c;--panel:#121214;--line:#25252a;--ink:#ececec;--mute:#8a8a90;--red:#e05252}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:"Helvetica Neue",Helvetica,Arial,sans-serif}
+main{min-height:100%;display:grid;place-items:center;padding:24px}
+form{width:100%;max-width:360px;border:1px solid var(--line);background:var(--panel);padding:28px}
+.logo{display:flex;align-items:center;gap:9px;font-size:20px;font-weight:500;letter-spacing:-.02em;margin-bottom:24px}.logo svg{width:24px;height:24px}
+label{display:block;font-family:ui-monospace,Menlo,monospace;font-size:11px;letter-spacing:.08em;color:var(--mute);margin:14px 0 6px}
+input{width:100%;height:44px;background:var(--bg);border:1px solid var(--line);color:var(--ink);padding:0 12px;font:inherit;font-size:15px;border-radius:2px;outline:none}
+input:focus{border-color:#55555c}
+button{width:100%;height:44px;margin-top:22px;background:var(--ink);color:var(--bg);border:0;font:inherit;font-size:15px;font-weight:500;border-radius:2px;cursor:pointer}
+#err{color:var(--red);font-size:13px;min-height:18px;margin-top:12px}
+</style></head><body><main>
+<form id="f">
+  <div class="logo"><svg viewBox="180 180 664 664" fill="none"><path d="M512 512 C512 330 330 330 330 512 C330 694 512 694 512 512 C512 330 694 330 694 512 C694 694 512 694 512 512" stroke="currentColor" stroke-width="70" stroke-linecap="round" transform="translate(512 512) scale(1.5) translate(-512 -512)"/></svg>mainship</div>
+  <label for="u">USERNAME</label><input id="u" autocomplete="username" required autofocus>
+  <label for="p">PASSWORD</label><input id="p" type="password" autocomplete="current-password" required>
+  <div id="cw" hidden><label for="c">AUTHENTICATOR CODE</label><input id="c" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*"></div>
+  <button type="submit">Sign in</button><div id="err" role="alert"></div>
+</form></main>
+<script>
+document.getElementById('f').onsubmit=async e=>{e.preventDefault();const err=document.getElementById('err');err.textContent='';
+  const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u.value,password:p.value,code:c.value})});
+  if(r.ok){location.href='/';return}
+  const d=await r.json().catch(()=>({}));
+  if(r.status===429)err.textContent='Too many failed attempts. Try again in 10 minutes.';
+  else if(d.detail==='code'){const w=document.getElementById('cw');if(w.hidden){w.hidden=false;c.focus();err.textContent='Enter the 6-digit code from your authenticator app.'}else err.textContent='Wrong code.'}
+  else err.textContent='Wrong username or password.'};
+</script></body></html>

@@ -1,0 +1,100 @@
+"""Single-camera tracking + behaviour analysis.
+A track must persist CONFIRM_S seconds (and not look like a bird / be voted not_drone) before it can alert."""
+import math
+from collections import Counter
+import numpy as np
+
+CONFIRM_S = 1.5        # seconds of continuous track before an alert is allowed
+MAX_MISS_S = 1.0       # how long a track survives without detections
+FLAP_THRESHOLD = 0.15  # see analyse(); tune on real footage
+FLAP_WINDOW_S = 4.0
+FLAP_MIN_SAMPLES = 30
+TYPE_MIN_SIZE_PX = 12   # type votes only from blobs at least this big. Measured (test range, det_rfdetr_v4 + cls_types):
+                        # far drones are 5-7 px, and there the classifier answers 'fixed_wing_recon' for everything
+                        # (swarm: 2854/2854 votes, quads included, median prob 0.84) -> 'Orlan-type' on every far drone.
+                        # Below this size the honest answer is "drone, type unknown".
+FLAP_MIN_SIZE_PX = 10   # below this, blob-shape noise looks like wing-beats (measured: 6-7 px drones scored 0.15-0.17)
+
+class Track:
+    def __init__(self, tid): self.id = tid; self.hist = []     # list of (t, Detection)
+    @property
+    def last_t(self): return self.hist[-1][0]
+    @property
+    def last(self): return self.hist[-1][1]
+    def predict(self, t):
+        if len(self.hist) < 2: return self.last.x, self.last.y
+        (t0, a), (t1, b) = self.hist[-2], self.hist[-1]; dt = max(t1 - t0, 1e-3)
+        return b.x + (b.x - a.x) / dt * (t - t1), b.y + (b.y - a.y) / dt * (t - t1)
+
+class Tracker:
+    """Constant-velocity prediction + greedy nearest-neighbour association, gated by object size."""
+    def __init__(self): self.tracks = {}; self._next = 1
+    def update(self, t, dets):
+        live = [tr for tr in self.tracks.values() if t - tr.last_t <= MAX_MISS_S]
+        pairs = []
+        for di, d in enumerate(dets):
+            for tr in live:
+                px, py = tr.predict(t); dist = math.hypot(d.x - px, d.y - py)
+                if dist < max(30, 3 * max(tr.last.w, tr.last.h)): pairs.append((dist, di, tr.id))
+        ud, ut = set(), set()
+        for dist, di, tid in sorted(pairs):
+            if di in ud or tid in ut: continue
+            ud.add(di); ut.add(tid); self.tracks[tid].hist.append((t, dets[di]))
+        for di, d in enumerate(dets):
+            if di not in ud:
+                tr = Track(self._next); self._next += 1; tr.hist.append((t, d)); self.tracks[tr.id] = tr
+        # forget long-dead tracks
+        for tid in [k for k, tr in self.tracks.items() if t - tr.last_t > 30]: del self.tracks[tid]
+    def live(self, t): return [tr for tr in self.tracks.values() if t - tr.last_t <= MAX_MISS_S]
+
+def _smooth(x, k=5):
+    if len(x) < k: return x.copy()
+    xp = np.pad(x, ((k // 2, k // 2), (0, 0)), mode="edge")
+    return np.stack([np.convolve(xp[:, i], np.ones(k) / k, "valid") for i in range(x.shape[1])], 1)
+
+def analyse(tr):
+    """Behaviour + type verdict for one track."""
+    t = np.array([h[0] for h in tr.hist]); D = [h[1] for h in tr.hist]
+    c = np.array([[d.x, d.y] for d in D]); wh = np.array([[d.w, d.h] for d in D])
+    dur = float(t[-1] - t[0]); n = len(D)
+    votes = Counter(); probs = {}
+    for d in D:
+        if d.type not in ("unknown", "not_drone", "drone") and max(d.w, d.h) >= TYPE_MIN_SIZE_PX:
+            votes[d.type] += d.type_conf * d.conf; probs.setdefault(d.type, []).append(d.type_conf)
+    # not_drone share over the last FLAP_WINDOW_S only: a far drone the hybrid detector couldn't confirm at first
+    # (labelled not_drone) must be able to alert soon after it IS confirmed, not after its early history is outvoted.
+    nd = float(np.mean([d.type == "not_drone" for tt, d in zip(t, D) if tt >= t[-1] - FLAP_WINDOW_S]))
+    if votes:
+        # shown to the operator as the type's confidence: the classifier's own mean probability for the winning type,
+        # times its share of the votes (was the vote share alone, which read "100%" whenever all votes agreed)
+        typ, v = votes.most_common(1)[0]; type_conf = (v / sum(votes.values())) * float(np.mean(probs[typ]))
+    else:
+        typ = "drone" if any(d.type not in ("unknown", "not_drone") for d in D) else "unknown"; type_conf = float(np.mean([d.conf for d in D]))
+    size = float(np.median(wh.max(1)))
+    out = dict(track=tr.id, n=n, duration=round(dur, 2), type=typ, type_conf=round(float(type_conf), 2),
+               not_drone=round(nd, 2), size_px=round(size, 1), pattern="new", confirmed=False, flap=0.0)
+    if n < 4 or dur < 0.2: return out
+    cs = _smooth(c); path = np.linalg.norm(np.diff(cs, axis=0), axis=1).sum(); net = np.linalg.norm(cs[-1] - cs[0])
+    speed = path / max(dur, 1e-6); straight = net / path if path > 1e-6 else 0
+    # wing-beat: fast wobble of the blob's AREA around its own trend (measured best of several cues on the
+    # synthetic site). Only meaningful once the object is >= FLAP_MIN_SIZE_PX.
+    # Judged on the last FLAP_WINDOW_S seconds, and only with enough samples — short tracks are too noisy.
+    recent = t >= t[-1] - FLAP_WINDOW_S
+    area = (wh[:, 0] * wh[:, 1])[recent]
+    flap = 0.0
+    if size >= FLAP_MIN_SIZE_PX and len(area) >= FLAP_MIN_SAMPLES:
+        resid = area - _smooth(area[:, None], 7)[:, 0]
+        flap = float(np.std(resid) / max(np.mean(area), 1e-6))
+    rel = speed / max(size, 1)
+    if nd > 0.5: p = "classifier: not a drone"
+    elif flap > FLAP_THRESHOLD: p = "flapping (bird-like)"
+    elif rel < 0.3: p = "hovering"
+    elif straight > 0.85: p = "straight transit"
+    elif straight < 0.5: p = "erratic / manoeuvring"
+    else: p = "curving"
+    out.update(pattern=p, flap=round(flap, 3), speed_px_s=round(float(speed), 1), straightness=round(float(straight), 2))
+    # big enough to show wing-beats but not enough samples yet → hold the alert until the bird check has run
+    bird_pending = size >= FLAP_MIN_SIZE_PX and int(recent.sum()) < FLAP_MIN_SAMPLES
+    if bird_pending and p not in ("classifier: not a drone",): out["pattern"] = p + " (bird check…)"
+    out["confirmed"] = dur >= CONFIRM_S and nd <= 0.5 and not p.startswith("flapping") and not bird_pending
+    return out

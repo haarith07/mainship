@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>mainship console</title>
+<style>
+:root{--bg:#0b0b0c;--panel:#121214;--line:#25252a;--ink:#ececec;--mute:#8a8a90;--blue:#4d6bff;--amber:#e8a33a;--red:#e05252;--green:#4cb879;
+--sans:"Helvetica Neue",Helvetica,Arial,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;--zbg:rgba(11,11,12,.85);--soft:#cfcfd3}
+:root.light{--bg:#f5f4f0;--panel:#ffffff;--line:#dddbd4;--ink:#17171a;--mute:#6e6d70;--blue:#2f55e6;--amber:#b87410;--red:#d6393c;--green:#1f8a52;--zbg:rgba(255,255,255,.9);--soft:#3c3c40}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+.k{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+header{height:52px;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:500;letter-spacing:-.02em;white-space:nowrap}.logo svg{width:20px;height:20px}
+.chip{font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;padding:3px 8px;border:1px solid currentColor;border-radius:2px;white-space:nowrap}
+.live{color:var(--green)}.off{color:var(--red)}
+#site{font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.feeds{font-family:var(--mono);font-size:10.5px;color:var(--mute);white-space:nowrap}.feeds i{font-style:normal}.feeds .on{color:var(--green)}.feeds .off{color:var(--mute)}
+.hl{color:var(--mute);font-size:13px;text-decoration:none;white-space:nowrap}.hl:hover{color:var(--ink)}
+.who{font-size:13px;color:var(--mute);white-space:nowrap}.who button{background:none;border:1px solid var(--line);color:var(--mute);font:inherit;font-size:12px;padding:3px 8px;margin-left:6px;cursor:pointer;border-radius:2px}
+.rid{font-size:13px;margin-top:8px}.rid b{font-weight:500}.rid.silent b{color:var(--red)}.rid.bc b{color:var(--green)}
+.card.known{border-left-color:var(--blue);opacity:.8}.tag.known{border-color:var(--blue);color:var(--blue)}
+.stats{margin-left:auto;display:flex;gap:16px;font-family:var(--mono);font-size:12px;white-space:nowrap}.stats b{font-weight:600}.stats .a b{color:var(--red)}
+main{display:grid;grid-template-columns:1fr 390px;grid-template-rows:1fr 150px;height:calc(100% - 52px)}
+.mapwrap{position:relative;min-height:300px;border-bottom:1px solid var(--line)}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+.zoom{position:absolute;top:12px;left:12px;display:flex;border:1px solid var(--line);background:var(--zbg)}
+.zoom button{background:none;border:0;color:var(--mute);font-family:var(--mono);font-size:11px;padding:7px 10px;cursor:pointer}.zoom button.on{color:var(--ink);background:var(--line)}
+.clock{position:absolute;top:14px;right:14px;font-family:var(--mono);font-size:12px;color:var(--mute)}
+.side{grid-row:1/3;grid-column:2;border-left:1px solid var(--line);overflow:auto}
+.cams{display:flex;gap:10px;padding:10px 12px;overflow-x:auto}
+.cam{flex:0 0 auto;position:relative;height:128px;aspect-ratio:16/9;background:#000;border:1px solid var(--line);cursor:pointer}
+.cam img{width:100%;height:100%;object-fit:cover;display:block}
+.cam span{position:absolute;left:6px;top:5px;font-family:var(--mono);font-size:10.5px;color:#ececec;background:rgba(0,0,0,.6);padding:2px 5px}
+.cam i{position:absolute;right:6px;top:5px;font-family:var(--mono);font-size:10px;font-style:normal;color:var(--mute);background:rgba(0,0,0,.6);padding:2px 5px}
+.big{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:20}.big img{max-width:94vw;max-height:88vh;border:1px solid var(--line)}
+@media(max-width:1200px){.feeds{display:none}}
+@media(max-width:900px){.hl,.who{display:none}main{grid-template-columns:1fr;grid-template-rows:60vh auto auto;height:auto}.side{grid-row:auto;grid-column:auto;border-left:0;border-top:1px solid var(--line)}.stats span:not(.a){display:none}#site{display:none}}
+.sec{padding:14px 14px 6px}
+.card{border:1px solid var(--line);background:var(--panel);margin:0 14px 10px;padding:12px;border-left:3px solid var(--mute)}
+.card.alert{border-left-color:var(--red)}.card.rej{opacity:.55}.card.ok{border-left-color:var(--green)}.card.dis{opacity:.6}.card.lost{opacity:.6}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.card h3{margin:0;font-size:16px;font-weight:500}
+.tag{font-family:var(--mono);font-size:10px;letter-spacing:.08em;padding:2px 6px;border-radius:2px;white-space:nowrap;border:1px solid var(--mute);color:var(--mute)}
+.tag.alert{background:var(--red);color:#fff;border-color:var(--red)}.tag.ok{background:var(--green);color:#fff;border-color:var(--green)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 10px;margin:12px 0 10px}
+.grid div span{display:block;font-family:var(--mono);font-size:10px;color:var(--mute);letter-spacing:.06em}
+.grid div b{font-weight:500;font-size:14px;font-variant-numeric:tabular-nums}
+.zl{font-size:13px;color:var(--soft);border-top:1px solid var(--line);padding-top:9px}.zl b{color:var(--blue);font-weight:500}
+.btns{display:flex;gap:8px;margin-top:10px}
+.btns button{flex:1;height:32px;font:inherit;font-size:13px;border-radius:2px;cursor:pointer;border:1px solid var(--line);background:none;color:var(--ink)}
+.btns button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.note{font-size:12.5px;color:var(--mute);margin-top:8px}
+.log{font-family:var(--mono);font-size:11px;color:var(--mute);padding:0 14px 16px;line-height:1.7}
+.empty{color:var(--mute);font-size:13px;padding:0 14px 12px}
+</style></head><body>
+<header>
+  <div class="logo"><svg viewBox="180 180 664 664" fill="none"><path d="M512 512 C512 330 330 330 330 512 C330 694 512 694 512 512 C512 330 694 330 694 512 C694 694 512 694 512 512" stroke="currentColor" stroke-width="70" stroke-linecap="round" transform="translate(512 512) scale(1.5) translate(-512 -512)"/></svg>mainship</div>
+  <span class="chip off" id="conn">CONNECTING</span><span id="site"></span>
+  <div class="stats"><span class="a">ALERTS <b id="nA">0</b></span><span>TRACKING <b id="nT">0</b></span><span>KNOWN AIRCRAFT <b id="nK">0</b></span><span>REJECTED <b id="nR">0</b></span></div>
+  <span class="feeds" id="feeds"></span><a class="hl" href="#" id="theme" title="Light / dark">Light</a><a class="hl" href="/calibrate">Calibrate</a><span class="who" id="who"></span>
+</header>
+<main>
+  <div class="mapwrap"><canvas id="map"></canvas>
+    <div class="zoom" id="zoom"><button data-r="1">1 km</button><button data-r="4">4 km</button><button data-r="15">15 km</button><button data-r="70">70 km</button></div>
+    <div class="clock" id="clock"></div></div>
+  <div class="cams" id="cams"></div>
+  <aside class="side"><div class="sec k">Targets</div><div id="cards"></div><div class="sec k">Event log</div><div class="log" id="log"></div></aside>
+</main>
+<div class="big" id="big" onclick="this.style.display='none'"><img id="bigimg"></div>
+<script>
+let S=null,R=4,ctr=[0,0],busy=false;
+const $=id=>document.getElementById(id), cv=$('map'), cx=cv.getContext('2d');
+const C={line:'#25252a',ink:'#ececec',mute:'#8a8a90',blue:'#4d6bff',red:'#e05252',green:'#4cb879',amber:'#e8a33a'};
+// light / dark: the canvas reads the same CSS variables as the page; the choice is remembered in this browser only
+function setTheme(t){document.documentElement.classList.toggle('light',t==='light');
+  const cs=getComputedStyle(document.documentElement);for(const k in C)C[k]=cs.getPropertyValue('--'+k).trim()||C[k];
+  $('theme').textContent=t==='light'?'Dark':'Light';try{localStorage.setItem('ms-theme',t)}catch(e){}if(S&&typeof draw==='function')draw()}
+let th='dark';try{th=localStorage.getItem('ms-theme')||'dark'}catch(e){}
+setTheme(th);$('theme').onclick=e=>{e.preventDefault();setTheme(document.documentElement.classList.contains('light')?'dark':'light')};
+function size(){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;cv.width=r.width*d;cv.height=r.height*d;cx.setTransform(d,0,0,d,0,0)}
+addEventListener('resize',()=>{size();draw()});
+const W=()=>cv.getBoundingClientRect().width,H=()=>cv.getBoundingClientRect().height;
+function P(x,y){const s=Math.min(W(),H())/2/(R*1000)*.92;return[W()/2+(x-ctr[0])*s,H()/2-(y-ctr[1])*s]}
+const st=t=>{if(t.aircraft||(t.alert&&t.alert.status==='known_aircraft'))return'known';if(t.verdict.rejected)return'rej';const a=t.alert;if(a){if(a.decision==='confirm')return'ok';if(a.decision==='dismiss')return'dis';if(a.status==='lost')return'lost';if(a.status==='auto_rejected')return'rej';if(a.status==='open')return'alert'}return'track'};
+function draw(){
+  const w=W(),h=H();cx.clearRect(0,0,w,h);if(!S)return;
+  const step=R>30?10:R>8?2:R>2?.5:.25;cx.font='10px ui-monospace,Menlo,monospace';cx.lineWidth=1;
+  for(let r=step;r<=R*1.6;r+=step){const[a,b]=P(0,0),[c]=P(r*1000,0);cx.strokeStyle=C.line;cx.beginPath();cx.arc(a,b,Math.abs(c-a),0,7);cx.stroke();cx.fillStyle=C.mute;cx.fillText((r<1?r*1000+' m':r+' km'),c+4,b-4)}
+  const[sx,sy]=P(0,0);cx.strokeStyle=C.ink;cx.lineWidth=1.5;cx.strokeRect(sx-6,sy-6,12,12);cx.fillStyle=C.ink;cx.fillText('SITE',sx+10,sy+14);
+  for(const c of S.cameras){const[x,y]=P(c.pos[0],c.pos[1]);const L=R*1000*.35;
+    for(const s of[-1,1]){const a=(c.azimuth+s*c.hfov/2)*Math.PI/180;const[ex,ey]=P(c.pos[0]+L*Math.sin(a),c.pos[1]+L*Math.cos(a));cx.strokeStyle='rgba(76,184,121,.35)';cx.beginPath();cx.moveTo(x,y);cx.lineTo(ex,ey);cx.stroke()}
+    cx.fillStyle=c.state==='live'?C.green:C.red;cx.beginPath();cx.moveTo(x,y-6);cx.lineTo(x+5,y+4);cx.lineTo(x-5,y+4);cx.fill();cx.fillStyle=C.mute;cx.fillText(c.id,x+7,y+12)}
+  for(const a of S.aircraft||[]){const[x,y]=P(a.x,a.y),r=a.track*Math.PI/180;cx.save();cx.translate(x,y);cx.rotate(r);cx.fillStyle=C.blue;cx.globalAlpha=.85;
+    cx.beginPath();cx.moveTo(0,-8);cx.lineTo(5,6);cx.lineTo(0,3);cx.lineTo(-5,6);cx.closePath();cx.fill();cx.restore();cx.globalAlpha=1;
+    cx.fillStyle=C.blue;cx.font='10px ui-monospace,Menlo,monospace';cx.fillText(a.callsign+' · '+Math.round(a.z)+' m',x+9,y+12)}
+  for(const t of S.targets){if(!(t.remote_id&&t.remote_id.operator&&t.trail))continue;const l=t.trail[t.trail.length-1],[x,y]=P(l[0],l[1]),[ox,oy]=P(t.remote_id.operator[0],t.remote_id.operator[1]);
+    cx.setLineDash([2,4]);cx.strokeStyle=C.green;cx.lineWidth=1;cx.beginPath();cx.moveTo(x,y);cx.lineTo(ox,oy);cx.stroke();cx.setLineDash([]);
+    cx.strokeStyle=C.green;cx.lineWidth=1.5;cx.beginPath();cx.arc(ox,oy,6,0,7);cx.stroke();cx.beginPath();cx.arc(ox,oy,2,0,7);cx.fillStyle=C.green;cx.fill();
+    cx.fillStyle=C.green;cx.font='10px ui-monospace,Menlo,monospace';cx.fillText('PILOT #'+t.id,ox+9,oy+4)}
+  for(const t of S.targets){const s=st(t),col=s==='alert'?C.red:s==='ok'?C.green:C.mute;cx.globalAlpha=(s==='rej'||s==='dis'||s==='lost'||!t.live)?.45:1;
+    if(t.zone&&s!=='rej'&&s!=='known'){cx.fillStyle='rgba(77,107,255,.12)';cx.strokeStyle='rgba(77,107,255,.7)';cx.beginPath();t.zone.polygon.forEach((p,i)=>{const[x,y]=P(p[0],p[1]);i?cx.lineTo(x,y):cx.moveTo(x,y)});cx.closePath();cx.fill();cx.stroke()}
+    if(t.trail){cx.strokeStyle=col;cx.lineWidth=2;cx.beginPath();t.trail.forEach((p,i)=>{const[x,y]=P(p[0],p[1]);i?cx.lineTo(x,y):cx.moveTo(x,y)});cx.stroke();
+      const l=t.trail[t.trail.length-1],[x,y]=P(l[0],l[1]);cx.fillStyle=col;cx.beginPath();cx.arc(x,y,s==='alert'?5:4,0,7);cx.fill();
+      if(s==='alert'){cx.strokeStyle=col;cx.globalAlpha=.5+.5*Math.sin(Date.now()/180);cx.beginPath();cx.arc(x,y,11,0,7);cx.stroke();cx.globalAlpha=1}
+      cx.fillStyle=col;cx.font='11px ui-monospace,Menlo,monospace';cx.fillText('#'+t.id+' '+(s==='rej'?'rejected':s==='known'?t.aircraft.callsign:t.label),x+10,y-8)}
+    else if(t.rays){for(const r of t.rays){const[x,y]=P(r.pos[0],r.pos[1]),a=r.az*Math.PI/180,L=R*1000*1.5,[ex,ey]=P(r.pos[0]+L*Math.sin(a),r.pos[1]+L*Math.cos(a));
+      cx.setLineDash([5,5]);cx.strokeStyle=col;cx.lineWidth=1.5;cx.beginPath();cx.moveTo(x,y);cx.lineTo(ex,ey);cx.stroke();cx.setLineDash([]);
+      const[lx,ly]=P(r.pos[0]+R*400*Math.sin(a),r.pos[1]+R*400*Math.cos(a));cx.fillStyle=col;cx.fillText('#'+t.id+' bearing '+r.az.toFixed(0)+'°',lx+6,ly)}}
+    cx.globalAlpha=1}
+}
+const f=(v,u='')=>v==null?'—':v+u;
+function eta(k){if(!k||!k.vel)return null;const p=k.pos,v=k.vel,d=Math.hypot(p[0],p[1]);const close=-(p[0]*v[0]+p[1]*v[1])/Math.max(d,1);return close>2?Math.round(d/close):null}
+function cards(){
+  if(!S)return;const order={alert:0,track:1,ok:2,lost:3,dis:4,known:5,rej:6};
+  const T=[...S.targets].filter(t=>t.alert||t.verdict.confirmed||t.verdict.rejected||(t.trail&&t.trail.length>10)).sort((a,b)=>order[st(a)]-order[st(b)]||b.id-a.id);
+  // rejected objects: show the few most recent (ones that had raised an alert first); a cloudy sky makes hundreds
+  const rej=T.filter(t=>st(t)==='rej').sort((a,b)=>(!!b.alert-!!a.alert)||b.id-a.id).slice(0,4);
+  const T2=T.filter(t=>st(t)!=='rej').concat(rej),nRej=T.length-T2.length;
+  let h='';
+  for(const t of T2){const s=st(t),k=t.kin,v=t.verdict;
+    const tag={alert:'ALERT',track:'TRACKING',ok:'CONFIRMED',dis:'DISMISSED',lost:'LOST',rej:'REJECTED',known:'KNOWN AIRCRAFT'}[s];
+    h+=`<div class="card ${s}"><div class="top"><h3>#${t.id} · ${s==='known'&&t.aircraft?'Aircraft '+t.aircraft.callsign:t.label}${v.type_conf&&v.type!=='unknown'?` <span class="k">${Math.round(v.type_conf*100)}%</span>`:''}</h3><span class="tag ${s==='alert'?'alert':s==='ok'?'ok':s==='known'?'known':''}">${tag}</span></div>`;
+    if(s==='known'){h+=`<div class="note">Matches flight data: <b style="color:var(--ink);font-weight:500">${t.aircraft?t.aircraft.callsign:'aircraft'}</b>${t.aircraft&&t.aircraft.off_m!=null?' ('+t.aircraft.off_m+' m off)':''} → no alert.</div></div>`;continue}
+    if(s==='rej'){h+=`<div class="note">${v.pattern} → not a drone. ${t.alert?'Alert closed automatically.':'No alert raised.'}</div></div>`;continue}
+    if(k)h+=`<div class="grid"><div><span>SPEED</span><b>${f(k.speed_kmh,' km/h')}</b></div><div><span>ALT</span><b>${f(k.alt,' m')}</b></div><div><span>HEADING</span><b>${k.heading==null?'hover':String(k.heading).padStart(3,'0')+'°'}</b></div>
+      <div><span>TO SITE</span><b>${(k.dist/1000).toFixed(2)} km</b></div><div><span>ETA</span><b>${f(eta(k),' s')}</b></div><div><span>MOTION</span><b style="font-size:12.5px">${v.pattern}</b></div></div>`;
+    else h+=`<div class="note">Seen by ${t.cameras.join(', ')} only → bearing, no range yet. ${v.pattern}</div>`;
+    if(t.zone)h+=`<div class="zl">Launch zone: <b>bearing ${String(t.zone.bearing).padStart(3,'0')}° · ${t.zone.dmin_km}–${t.zone.dmax_km} km</b> · ±${Math.round(t.zone.half_angle)}°</div>`;
+    const r=t.remote_id,rs=t.rid_state;
+    if(r)h+=`<div class="rid bc">Remote ID: <b>broadcasting</b> · ${r.id}${r.operator?` · pilot ${(Math.hypot(r.operator[0],r.operator[1])/1000).toFixed(2)} km from site`:''}</div>`;
+    else if(rs==='silent')h+=`<div class="rid silent">Remote ID: <b>SILENT</b> — confirmed drone, no broadcast</div>`;
+    else if(rs==='checking')h+=`<div class="rid">Remote ID: checking…</div>`;
+    else if(rs==='no receiver')h+=`<div class="rid">Remote ID: no receiver connected</div>`;
+    h+=`<div class="note">Cameras: ${t.cameras.join(', ')}</div>`;
+    if(s==='alert'&&ME.role!=='viewer')h+=`<div class="btns"><button class="pri" onclick="decide(${t.alert.id},'confirm')">Confirm</button><button onclick="decide(${t.alert.id},'dismiss')">Dismiss</button></div>`;
+    else if(s==='ok'||s==='dis')h+=`<div class="note">Operator: ${s==='ok'?'confirmed threat':'dismissed'}${t.alert.by?' · '+t.alert.by:''}</div>`;
+    h+='</div>'}
+  if(nRej)h+=`<div class="empty">+ ${nRej} more rejected (clouds, birds, noise)</div>`;
+  $('cards').innerHTML=h||'<div class="empty">Sky clear.</div>';
+  $('nA').textContent=S.counts.alerts;$('nK').textContent=S.counts.known||0;
+  const F=S.feeds||{},fd=F.flight_data,ri=F.remote_id;
+  $('feeds').innerHTML=`<i class="${fd&&!fd.error?'on':'off'}">ADS-B ${fd?(fd.error?'error':fd.aircraft+' aircraft'):'off'}</i> · <i class="${ri&&(ri.receiving||ri.kind==='replay')?'on':'off'}">REMOTE ID ${ri?(ri.receiving||ri.kind==='replay'?ri.drones+' drone'+(ri.drones===1?'':'s'):'no data'):'off'}</i>`;$('nT').textContent=S.counts.tracking;$('nR').textContent=S.counts.rejected;
+  $('site').textContent=S.site.name;$('clock').textContent='T+'+Math.floor(S.t)+'s';
+}
+let ME={role:'viewer'};
+async function who(){try{ME=await (await fetch('/api/me')).json();$('who').innerHTML=ME.auth?`${ME.name} · ${ME.role}<button onclick="logout()">Sign out</button>`:'<span style="color:var(--amber)">NO LOGIN · closed network only</span>'}catch(e){}}
+async function logout(){await fetch('/api/logout',{method:'POST'});location.href='/login'}
+async function decide(id,d){const r=await fetch(`/api/alerts/${id}/decision`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision:d})});
+  if(r.status===401)location.href='/login';log()}
+async function log(){try{const ev=await (await fetch('/api/events?limit=25')).json();
+  $('log').innerHTML=ev.map(e=>{const d=JSON.parse(e.data||'{}');return `${(e.at||'').slice(11)}  ${e.kind.replace(/_/g,' ')}${e.alert_id?' #'+e.alert_id:''}${d.decision?' · '+d.decision+' by '+d.operator:''}${d.reason?' · '+d.reason:''}`}).join('<br>')||'—'}catch(e){}}
+let camsBuilt=false;
+function camStrip(){if(!S)return;if(!camsBuilt){$('cams').innerHTML=S.cameras.map(c=>`<div class="cam" onclick="big('${c.id}')"><img id="img-${c.id}"><span>${c.id.toUpperCase()}</span><i id="st-${c.id}"></i></div>`).join('');camsBuilt=true}
+  for(const c of S.cameras){$('img-'+c.id).src=`/api/cameras/${c.id}.jpg?${Date.now()}`;$('st-'+c.id).textContent=c.state==='live'?c.fps+' fps':c.state}}
+function big(id){$('big').style.display='flex';const im=$('bigimg');im.src=`/api/cameras/${id}/mjpeg`}
+document.getElementById('zoom').onclick=e=>{const b=e.target.closest('button');if(!b)return;R=+b.dataset.r;document.querySelectorAll('#zoom button').forEach(x=>x.classList.toggle('on',x===b));draw()};
+document.querySelector('#zoom button[data-r="4"]').classList.add('on');
+function connect(){const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');
+  ws.onopen=()=>{$('conn').textContent='LIVE';$('conn').className='chip live'};
+  ws.onclose=e=>{if(e.code===4401){location.href='/login';return}$('conn').textContent='OFFLINE';$('conn').className='chip off';setTimeout(connect,2000)};
+  ws.onmessage=m=>{S=JSON.parse(m.data)}}
+size();who();connect();setInterval(cards,500);setInterval(camStrip,700);setInterval(log,2000);(function loop(){draw();requestAnimationFrame(loop)})();
+</script></body></html>

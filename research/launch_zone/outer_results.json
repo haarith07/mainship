@@ -1,0 +1,38 @@
+{
+ "site only (5 cams)": {
+  "Shahed-type": {
+   "in_zone": "76%",
+   "turned_drones": "35%",
+   "zone_km2": 411
+  },
+  "Orlan-type": {
+   "in_zone": "83%",
+   "turned_drones": "69%",
+   "zone_km2": 318
+  }
+ },
+ "+ 8 posts at 6 km": {
+  "Shahed-type": {
+   "in_zone": "74%",
+   "turned_drones": "26%",
+   "zone_km2": 379
+  },
+  "Orlan-type": {
+   "in_zone": "85%",
+   "turned_drones": "70%",
+   "zone_km2": 308
+  }
+ },
+ "+ 8 at 6 km + 12 at 14 km": {
+  "Shahed-type": {
+   "in_zone": "86%",
+   "turned_drones": "53%",
+   "zone_km2": 379
+  },
+  "Orlan-type": {
+   "in_zone": "89%",
+   "turned_drones": "80%",
+   "zone_km2": 314
+  }
+ }
+}

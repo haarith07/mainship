@@ -1,0 +1,13 @@
+# mainship at a site:  docker compose up -d   (then open https://<this machine>:8000)
+# Put the model files in ./models (see models/MANIFEST.sha256) and your site file + users in ./site.
+services:
+  mainship:
+    build: .
+    image: mainship:0.1
+    restart: unless-stopped
+    ports: ["8000:8000"]
+    volumes:
+      - ./models:/app/models:ro
+      - ./site:/site
+    # NVIDIA GPU: build with --build-arg TORCH=cu121 and uncomment
+    # deploy: {resources: {reservations: {devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]}}}

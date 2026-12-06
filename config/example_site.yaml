@@ -1,0 +1,46 @@
+# Real deployment template. Copy, fill in, then:
+#   python -m mainship adduser yourname --role admin --users config/users.yaml
+#   python -m mainship run config/my_site.yaml --host 0.0.0.0
+site:
+  name: "Example site"
+  lat: 42.0600          # site centre (GPS). Needed for flight data, Remote ID and GPS landmarks
+  lon: 24.9000
+  alt: 160              # metres above sea level
+clock: wall             # 'wall' for live cameras, 'video' for recorded files
+loop: false
+db: mainship.db
+auth:                   # login is ON unless this says `auth: false`
+  users: users.yaml     # created by `python -m mainship adduser` (relative to this file)
+detector:               # default for every camera (override per camera with `detector:`)
+  kind: rfdetr          # v0.1 default: the trained detector on the whole frame. Held-out real video (94 Halmstad clips, never
+                        # trained on): 37/38 drone clips caught, 6/56 bird/plane/helicopter clips flagged (2 birds, 1 plane, 3 helis)
+                        # 'hybrid' = EXPERIMENTAL long-range mode (motion + dark-point finder, each speck zoom-checked): same
+                        #   37/38 drones but 19/56 non-drones flagged on real video, so it is off by default in v0.1
+                        # 'motion' = model-free fallback; 'yolo' = research only (AGPL)
+  det: models/det_rfdetr_v01_final.pth  # v0.1 release model (python tools/get_model.py; checked against models/MANIFEST.sha256)
+  size: medium          # nano | small | medium | large (must match the checkpoint)
+  conf: 0.3             # the real-video result above is at 0.3
+  tiled: true           # frames larger than 640 px are checked in 640 px tiles (the real-video test was 640x512, one pass)
+  # cls: models/cls_types.onnx  # drone-type classifier: OFF in v0.1. On real video it rejected real drones as 'not_drone'
+                                # (hybrid + classifier: 23/38 drones). Turn on only to try it.
+flight_data:            # known aircraft → labelled, never alerted
+  kind: dump1090        # a local ADS-B receiver (RTL-SDR + readsb/dump1090, ~€40). Or `kind: opensky` (internet)
+  url: http://192.168.1.30/data/aircraft.json
+remote_id:              # legal drones broadcast serial + pilot position
+  kind: http            # receivers POST JSON to /api/remoteid with header x-mainship-key; or `kind: udp` + `port: 4777`
+  key: CHANGE-ME-long-random-string
+cameras:
+  # Position in metres from the site centre (x = east, y = north, z = height above ground).
+  # azimuth / elevation / hfov / roll are starting guesses — fix them with the Calibrate page (saved to calibration.yaml).
+  - id: north_mast
+    source: rtsp://user:pass@192.168.1.20/stream1     # RTSP, HTTP, a file path, or a webcam index (0)
+    pos: [0, 120, 15]
+    azimuth: 30
+    elevation: 6
+    hfov: 22
+  - id: east_mast
+    source: rtsp://user:pass@192.168.1.21/stream1
+    pos: [450, -60, 12]
+    azimuth: 350
+    elevation: 6
+    hfov: 22

@@ -1,0 +1,12 @@
+[project]
+name = "mainship"
+version = "0.1.0"
+description = "Camera-based drone detection, identification and launch-zone estimation."
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26", "opencv-python-headless>=4.9", "pyyaml>=6", "pillow>=10", "fastapi>=0.110", "opentelemetry-api!=1.46.0", "uvicorn[standard]>=0.29"]
+[project.optional-dependencies]
+models = ["ultralytics>=8.3"]
+dev = ["pytest>=8"]
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>mainship · camera calibration</title>
+<style>
+:root{--bg:#0b0b0c;--panel:#121214;--line:#25252a;--ink:#ececec;--mute:#8a8a90;--blue:#4d6bff;--red:#e05252;--green:#4cb879;--amber:#e8a33a;--mono:ui-monospace,"SF Mono",Menlo,monospace}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+header{height:52px;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid var(--line)}
+header a{color:var(--mute);text-decoration:none;font-size:14px}header b{font-weight:500}
+.k{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+main{display:grid;grid-template-columns:1fr 420px;gap:0;min-height:calc(100vh - 52px)}
+@media(max-width:1000px){main{grid-template-columns:1fr}}
+.view{padding:16px;border-right:1px solid var(--line)}
+.imgwrap{position:relative;display:inline-block;max-width:100%;cursor:crosshair}
+.imgwrap img{display:block;max-width:100%;border:1px solid var(--line)}
+.imgwrap svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.side{padding:16px;overflow:auto}
+select,input{background:var(--bg);border:1px solid var(--line);color:var(--ink);font:inherit;font-size:13px;height:34px;padding:0 8px;border-radius:2px;width:100%}
+button{height:36px;padding:0 14px;font:inherit;font-size:14px;border-radius:2px;cursor:pointer;border:1px solid var(--line);background:none;color:var(--ink)}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}button:disabled{opacity:.4;cursor:default}
+.row{display:grid;grid-template-columns:28px 1fr 1fr 1fr 28px;gap:6px;align-items:center;margin:6px 0}
+.row span{font-family:var(--mono);font-size:12px;color:var(--mute)}
+.help{font-size:13px;color:var(--mute);line-height:1.55;margin:8px 0 14px}
+.box{border:1px solid var(--line);background:var(--panel);padding:12px;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.grid div span{display:block;font-family:var(--mono);font-size:10px;color:var(--mute)}.grid div b{font-weight:500;font-variant-numeric:tabular-nums}
+.ok{color:var(--green)}.bad{color:var(--red)}.warn{color:var(--amber)}
+.seg{display:flex;border:1px solid var(--line);width:max-content}.seg button{border:0;height:30px;font-family:var(--mono);font-size:11px}.seg button.on{background:var(--line)}
+</style></head><body>
+<header><a href="/">← console</a><b>Camera calibration</b><span class="k" id="who"></span></header>
+<main>
+  <div class="view">
+    <div style="display:flex;gap:10px;align-items:center;margin-bottom:12px">
+      <select id="cam" style="width:200px"></select><button onclick="snap()">New frame</button><span class="k" id="camInfo"></span></div>
+    <div class="imgwrap" id="wrap"><img id="img" alt="camera frame — click a landmark"><svg id="ov"></svg></div>
+    <p class="help">Click a landmark you know the position of (mast top, building corner, runway light) — it gets a number. Then type its position on the right. 2 landmarks solve aim + zoom + tilt; 3–4 spread across the frame are better.</p>
+  </div>
+  <div class="side">
+    <div class="k">Landmark positions</div>
+    <div style="display:flex;gap:10px;align-items:center;margin:10px 0"><div class="seg" id="mode"><button data-m="gps" class="on">GPS lat / lon / alt</button><button data-m="xyz">site metres x / y / z</button></div></div>
+    <div id="rows"></div>
+    <label class="k" style="display:flex;gap:8px;align-items:center;margin:12px 0"><input type="checkbox" id="fixh" style="width:auto;height:auto"> Lens field of view is known (°) <input id="hfov" style="width:80px" placeholder="e.g. 24"></label>
+    <div style="display:flex;gap:8px"><button class="pri" id="solveB" onclick="solveIt()">Solve</button><button onclick="clearPts()">Clear</button></div>
+    <div id="res"></div>
+  </div>
+</main>
+<script>
+let cams=[],cur=null,pts=[],mode='gps',sol=null,me={};
+const $=id=>document.getElementById(id);
+async function init(){me=await (await fetch('/api/me')).json();$('who').textContent=me.name?me.name+' · '+me.role:'';
+  cams=await (await fetch('/api/calibration')).json();$('cam').innerHTML=cams.map(c=>`<option>${c.id}</option>`).join('');pick(cams[0].id)}
+function pick(id){cur=cams.find(c=>c.id===id);pts=[];sol=null;$('res').innerHTML='';
+  $('camInfo').textContent=`now: az ${cur.azimuth.toFixed(2)}° · el ${cur.elevation.toFixed(2)}° · fov ${cur.hfov.toFixed(2)}° · roll ${cur.roll.toFixed(2)}°`;snap();rows()}
+$('cam').onchange=e=>pick(e.target.value);
+function snap(){$('img').src=`/api/cameras/${cur.id}/full.jpg?${Date.now()}`}
+$('img').onload=draw;
+$('wrap').onclick=e=>{const r=$('img').getBoundingClientRect();const u=(e.clientX-r.left)/r.width*cur.width,v=(e.clientY-r.top)/r.height*cur.height;
+  pts.push({u:+u.toFixed(1),v:+v.toFixed(1),a:'',b:'',c:''});rows();draw()};
+$('mode').onclick=e=>{const b=e.target.closest('button');if(!b)return;mode=b.dataset.m;document.querySelectorAll('#mode button').forEach(x=>x.classList.toggle('on',x===b));rows()};
+function rows(){const ph=mode==='gps'?['lat','lon','alt m']:['x m (east)','y m (north)','z m (up)'];
+  $('rows').innerHTML=pts.length?pts.map((p,i)=>`<div class="row"><span>${i+1}</span>${['a','b','c'].map((k,j)=>`<input placeholder="${ph[j]}" value="${p[k]}" oninput="pts[${i}].${k}=this.value">`).join('')}<button title="remove" style="padding:0;width:28px;height:28px" onclick="pts.splice(${i},1);rows();draw()">×</button></div>`).join(''):'<p class="help">No landmarks yet — click one in the frame.</p>'}
+function clearPts(){pts=[];sol=null;$('res').innerHTML='';rows();draw()}
+function draw(){const s=$('ov');s.setAttribute('viewBox',`0 0 ${cur.width} ${cur.height}`);const R=cur.width/160;let h='';
+  pts.forEach((p,i)=>{h+=`<circle cx="${p.u}" cy="${p.v}" r="${R}" fill="none" stroke="#e05252" stroke-width="${R/3}"/><text x="${p.u+R*1.4}" y="${p.v-R*1.2}" fill="#e05252" font-size="${R*2.2}" font-family="monospace">${i+1}</text>`;
+    const q=sol&&sol.projected&&sol.projected[i];if(q)h+=`<path d="M${q[0]-R} ${q[1]-R}L${q[0]+R} ${q[1]+R}M${q[0]+R} ${q[1]-R}L${q[0]-R} ${q[1]+R}" stroke="#4d6bff" stroke-width="${R/3}"/>`});s.innerHTML=h}
+async function solveIt(){
+  const body={points:pts.map(p=>mode==='gps'?{u:p.u,v:p.v,lat:+p.a,lon:+p.b,alt:p.c===''?null:+p.c}:{u:p.u,v:p.v,x:+p.a,y:+p.b,z:+p.c}),fix_hfov:$('fixh').checked&&$('hfov').value?+$('hfov').value:null};
+  if(!pts.length||pts.some(p=>p.a===''||p.b==='')){$('res').innerHTML='<p class="bad">Fill in every landmark position first.</p>';return}
+  const r=await fetch(`/api/calibration/${cur.id}/solve`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!r.ok){$('res').innerHTML=`<p class="bad">${(await r.json()).detail||'failed'}</p>`;return}
+  sol=await r.json();draw();
+  const q=sol.rms_px<2?'ok':sol.rms_px<6?'warn':'bad', word={ok:'Good fit',warn:'Usable — check the worst click',bad:'Poor fit — a click or a position is probably wrong'}[q];
+  $('res').innerHTML=`<div class="box"><div class="grid"><div><span>AZIMUTH</span><b>${sol.azimuth.toFixed(2)}°</b></div><div><span>ELEVATION</span><b>${sol.elevation.toFixed(2)}°</b></div><div><span>FOV</span><b>${sol.hfov.toFixed(2)}°</b></div><div><span>ROLL</span><b>${sol.roll.toFixed(2)}°</b></div></div>
+   <p class="${q}" style="margin:12px 0 4px">${word}: ${sol.rms_px} px average error ≈ ${sol.error_m_at_1km} m at 1 km${sol.exact?' (exact fit — add a 3rd landmark to check it)':''}</p>
+   <p class="help" style="margin:0">Per landmark (px): ${sol.residual_px.map((x,i)=>`#${i+1} ${x}`).join(' · ')} · blue × = where the solution puts each landmark</p>
+   <div style="margin-top:12px"><button class="pri" ${me.role==='viewer'?'disabled':''} onclick="applyIt()">Apply to ${cur.id}</button></div></div>`}
+async function applyIt(){const r=await fetch(`/api/calibration/${cur.id}/apply`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({azimuth:sol.azimuth,elevation:sol.elevation,hfov:sol.hfov,roll:sol.roll})});
+  if(r.ok){cams=await (await fetch('/api/calibration')).json();cur=cams.find(c=>c.id===cur.id);$('camInfo').textContent=`now: az ${cur.azimuth.toFixed(2)}° · el ${cur.elevation.toFixed(2)}° · fov ${cur.hfov.toFixed(2)}° · roll ${cur.roll.toFixed(2)}° · saved`}}
+init();
+</script></body></html>

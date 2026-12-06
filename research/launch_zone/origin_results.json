@@ -1,0 +1,38 @@
+{
+ "delta_owa": {
+  "label": "Shahed-type",
+  "tracked": "200/200",
+  "heading_err_deg": 0.07,
+  "launch_in_zone": "72%",
+  "in_zone_if_no_turn": "100%",
+  "cross_track_km_median": 0.04,
+  "zone_km2_median": 411.4
+ },
+ "fpv_quad": {
+  "label": "FPV (fibre)",
+  "tracked": "150/200",
+  "heading_err_deg": 0.05,
+  "launch_in_zone": "91%",
+  "in_zone_if_no_turn": "100%",
+  "cross_track_km_median": 0.0,
+  "zone_km2_median": 14.4
+ },
+ "quadcopter": {
+  "label": "Recon quad",
+  "tracked": "200/200",
+  "heading_err_deg": 5.17,
+  "launch_in_zone": "83%",
+  "in_zone_if_no_turn": "97%",
+  "cross_track_km_median": 0.14,
+  "zone_km2_median": 8.8
+ },
+ "fixed_wing_recon": {
+  "label": "Orlan-type",
+  "tracked": "200/200",
+  "heading_err_deg": 0.11,
+  "launch_in_zone": "86%",
+  "in_zone_if_no_turn": "100%",
+  "cross_track_km_median": 0.02,
+  "zone_km2_median": 317.1
+ }
+}
