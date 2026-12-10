@@ -31,9 +31,13 @@ and `python -m mainship check config/example_site.yaml` verifies them again.
 
 ## Licence and data
 
-Code: Apache 2.0 (see `LICENSE`). The detector is RF-DETR (Apache 2.0). The released model weights were trained on public data
-(the Halmstad Drone Detection Dataset, DUT Anti-UAV, a Roboflow drone dataset, plus synthetic renders); check those datasets'
-own terms before commercial use. Not a certified safety or defence product: test it on your own cameras first.
+Code: Apache 2.0 (see `LICENSE`). The detector is RF-DETR (Apache 2.0). The released weights were trained on the Halmstad Drone
+Detection Dataset (CC0), DUT Anti-UAV (Apache 2.0), a Roboflow Universe drone dataset (CC BY 4.0) and synthetic renders; sources,
+licences and citations are in [DATA.md](DATA.md). Demo footage is public test footage from the Halmstad dataset.
+
+**Use responsibly.** mainship only detects and alerts; it does not jam, take over or bring down anything, and it is not a
+certified safety or defence product. You are responsible for using it lawfully where you are, including privacy, aviation and
+export rules. Test it on your own cameras first, and never rely on it alone to protect people or property.
 
 ## How it works
 
@@ -155,6 +159,12 @@ creates the first admin login with two-factor and runs the pre-flight check. Put
 check the error (aim for < 2 px ≈ < 1 m at 1 km), Apply. 5. Plug in an ADS-B receiver and a Remote ID receiver (anything that can POST JSON:
 `{"serial": "...", "lat": .., "lon": .., "alt_geo": .., "operator_latitude": .., "operator_longitude": ..}` with header `x-mainship-key`). For a receiver that prints JSON lines over USB serial (ESP32 / OpenDroneID firmwares), UDP or a pipe, use the bridge: `python tools/rid_bridge.py --serial /dev/ttyUSB0 --url http://127.0.0.1:8000 --key <remote_id.key>`.
 
+
+## Privacy
+A site stores camera images, every fused position and any Remote ID data, which can include a drone operator's position.
+In the EU and UK that is personal data: whoever runs the site is the data controller and must have a lawful basis, tell
+people where cameras are, and set a retention period. mainship's developers do not receive any of this data.
+
 ## Roles
 **viewer** watches · **operator** confirms/dismisses alerts and calibrates · **admin** everything. Every decision and calibration is logged with the user's name.
 
@@ -167,7 +177,7 @@ check the error (aim for < 2 px ≈ < 1 m at 1 km), Apply. 5. Plug in an ADS-B r
 - **Remote ID**: match within 60 m. A confirmed drone with no broadcast for 5 s (while the receiver is working) is flagged **SILENT**.
 
 ## Known limits (v0.1)
-- Tested on **synthetic** footage only. Real footage brings wind-blown trees, insects, compression, rain.
+- Real-video testing so far is one public dataset (Halmstad, 640x512 visible light). The rest of the pipeline (tracking, 3D fusion, launch zone) is tested on **synthetic** footage only. Real sites bring wind-blown trees, insects, compression, rain.
 - `MotionDetector` needs a fixed camera and fails against moving backgrounds (trees, water). Use the trained detector there.
 - Bird check is weak below ~10 px — the trained classifier's `not_drone` class does that job properly.
 - Camera positions/angles must be measured (or calibrated) accurately: 1° of error ≈ 17 m at 1 km.
