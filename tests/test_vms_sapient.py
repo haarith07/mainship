@@ -303,7 +303,7 @@ def test_onvif_device_and_media2_services():
     code, r = soap(dev, "<tds:GetDeviceInformation/>", pw="wrong"); assert code == 400
     code, r = soap(dev, "<tds:GetDeviceInformation/>"); assert code == 200 and r.find(f".//{TDSn}Model").text == "mainship"
     code, r = soap(dev, "<tds:GetServices><tds:IncludeCapability>false</tds:IncludeCapability></tds:GetServices>")
-    assert [s.findtext(f"{TDSn}Namespace") for s in r.iter(f"{TDSn}Service")] == [TDS, TR2, "http://www.onvif.org/ver10/events/wsdl"]
+    assert [s.findtext(f"{TDSn}Namespace") for s in r.iter(f"{TDSn}Service")] == [TDS, TR2, "http://www.onvif.org/ver10/events/wsdl", "http://www.onvif.org/ver20/analytics/wsdl"]
     code, r = soap(dev, "<tds:GetScopes/>"); assert "onvif://www.onvif.org/Profile/M" in [x.text for x in r.iter(f"{TTn}ScopeItem")]
     code, r = soap(med, "<tr2:GetProfiles><tr2:Type>All</tr2:Type></tr2:GetProfiles>")
     assert [p.get("token") for p in r.iter(f"{TR2n}Profiles")] == ["mainship_north", "mainship_east"]
@@ -370,4 +370,23 @@ def test_onvif_events_do_not_flicker():
     assert sink.alert_events([rec(["north"])], now=2) == []
     [e] = sink.alert_events([rec(["north"])], now=5.1); assert (e["camera"], e["state"]) == ("east", False)   # gone 3 s+
     [e] = sink.alert_events([rec(["north"], "lost")], now=5.2); assert (e["camera"], e["state"]) == ("north", False)  # closed: at once
+    sink.close()
+
+
+def test_onvif_analytics_service_read_only():
+    sink = OnvifSink(dict(port=0, http_port=0, bind="127.0.0.1", advertise_host="127.0.0.1", discovery=False,
+                          username="vms", password="pw-123456"), cameras=["north"], site_name="T")
+    an, med = sink.services.xaddr("analytics_service"), sink.services.xaddr("media2_service")
+    tan = 'xmlns:tan="http://www.onvif.org/ver20/analytics/wsdl"'
+    TANn = "{http://www.onvif.org/ver20/analytics/wsdl}"
+    q = lambda op: soap(an, f"<tan:{op} {tan}><tan:ConfigurationToken>analytics_north</tan:ConfigurationToken></tan:{op}>")
+    code, r = q("GetRules"); assert code == 200 and r.find(f".//{TANn}Rule").get("Name") == "DroneAlert"
+    code, r = q("GetAnalyticsModules"); assert r.find(f".//{TANn}AnalyticsModule").get("Type") == "ms:DroneDetector"
+    code, r = q("GetSupportedRules"); assert r.findtext(f".//{TT}ParentTopic") == "tns1:RuleEngine/mainship/DroneAlert"
+    code, r = soap(an, f"<tan:GetSupportedMetadata {tan}/>"); assert r.find(f".//{TANn}SampleFrame/{TT}Object") is not None
+    code, r = soap(an, f"<tan:GetRules {tan}><tan:ConfigurationToken>nope</tan:ConfigurationToken></tan:GetRules>"); assert code == 400
+    code, r = soap(an, f'<tan:CreateRules {tan}><tan:ConfigurationToken>analytics_north</tan:ConfigurationToken></tan:CreateRules>')
+    assert code == 400 and "ActionNotSupported" in ET.tostring(r).decode()
+    code, r = soap(med, "<tr2:GetProfiles/>")
+    assert r.find(f".//{{{TR2}}}Configurations/{{{TR2}}}Analytics").get("token") == "analytics_north"
     sink.close()

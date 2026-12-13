@@ -58,7 +58,7 @@ runs: **MQTT**, a **webhook**, a **JSON lines** file, **Cursor-on-Target** so dr
 stream** per camera over RTSP (the analytics stream of ONVIF Profile M), or **SAPIENT**
 (BSI Flex 335 v2.0, the UK MOD standard behind NATO's counter-drone interface) as a detect-only sensor node. Other software
 can also read `GET /api/detections` or `WS /ws/detections` with a key. Setup and examples: [docs/INTEGRATION.md](docs/INTEGRATION.md).
-A VMS can find mainship by itself as an ONVIF device (WS-Discovery, device, Media2 and event services, read-only) and
+A VMS can find mainship by itself as an ONVIF device (WS-Discovery, device, Media2, analytics and event services, read-only) and
 raise its own alarm from mainship's alerts.
 
 ## Quick start (no trained model needed)

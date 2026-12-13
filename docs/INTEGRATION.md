@@ -158,6 +158,10 @@ outputs:
   GetServiceCapabilities, GetCapabilities, GetScopes.
 - **Media2 service** `/onvif/media2_service`: one profile per camera (`mainship_<camera id>`) holding only a metadata
   configuration; GetStreamUri gives that camera's RTSP metadata stream.
+- **Analytics service** `/onvif/analytics_service` (read-only): per camera, analytics configuration
+  `analytics_<camera id>` with one module (`DroneDetector`) and one rule (`DroneAlert`, whose events are the topic
+  below); GetSupportedAnalyticsModules, GetAnalyticsModules, GetSupportedRules, GetRules, GetSupportedMetadata (a sample
+  frame). Each Media2 profile holds this analytics configuration beside its metadata configuration.
 - **Event service** `/onvif/event_service`: PullPoint subscriptions (CreatePullPointSubscription, PullMessages,
   Renew, Unsubscribe, SetSynchronizationPoint, GetEventProperties). One topic, `tns1:RuleEngine/mainship/DroneAlert`,
   a property event per camera (Source `VideoSource` = camera id, Key `AlertId`, Data `State`, `ObjectId`, `Type`,
@@ -187,7 +191,7 @@ alarm and bookmark the camera.
 
 ### Planned
 
-- ONVIF **analytics service** (GetSupportedRules / GetRules, read-only), the last part of Profile M mainship lacks.
+- A run through the **ONVIF conformance test tool** for Profile M (needs ONVIF membership or a member partner).
 - A run against **Dstl's SAPIENT test harness** and middleware, an XProtect test system, and a real ONVIF VMS.
 
 All are built from the same record, so anything that reads the record now keeps working.

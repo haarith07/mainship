@@ -10,6 +10,8 @@ Started by the `onvif` output (mainship/onvif.py) unless `services: false`:
                                                        GetEventProperties, SetSynchronizationPoint. One topic,
                                                        tns1:RuleEngine/mainship/DroneAlert: State true while an alert is open,
                                                        per camera that sees it (Source VideoSource = camera id)
+    http://<host>:<http_port>/onvif/analytics_service Analytics (read-only): the DroneDetector module and DroneAlert rule per
+                                                       camera, GetSupportedMetadata with a sample frame
     WS-Discovery on 239.255.255.250:3702              answers Probe with this device's address and scopes
 
 One media profile per camera, holding only a metadata configuration (the VMS records the cameras' video directly).
@@ -30,6 +32,8 @@ WSSE = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secex
 WSU = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"
 WSD = "http://schemas.xmlsoap.org/ws/2005/04/discovery"
 WSA = "http://schemas.xmlsoap.org/ws/2004/08/addressing"
+TAN = "http://www.onvif.org/ver20/analytics/wsdl"
+MS = "urn:mainship:analytics"         # namespace of mainship's analytics module and rule types
 TEV = "http://www.onvif.org/ver10/events/wsdl"
 WSNT = "http://docs.oasis-open.org/wsn/b-2"
 WSA10 = "http://www.w3.org/2005/08/addressing"
@@ -52,7 +56,7 @@ def local_ip():
 
 def envelope(body, header=""):
     return (f'<?xml version="1.0" encoding="UTF-8"?><s:Envelope xmlns:s="{S12}" xmlns:tds="{TDS}" xmlns:tr2="{TR2}" xmlns:tt="{TT}" '
-            f'xmlns:tev="{TEV}" xmlns:wsnt="{WSNT}" xmlns:wsa="{WSA10}" xmlns:wstop="{WSTOP}" xmlns:tns1="{TNS1}">'
+            f'xmlns:tev="{TEV}" xmlns:tan="{TAN}" xmlns:ms="{MS}" xmlns:wsnt="{WSNT}" xmlns:wsa="{WSA10}" xmlns:wstop="{WSTOP}" xmlns:tns1="{TNS1}">'
             f'<s:Header>{header}</s:Header><s:Body>{body}</s:Body></s:Envelope>')
 
 
@@ -154,7 +158,7 @@ class OnvifServices:
         if not (ns == TDS and name == "GetSystemDateAndTime") and self.user and not check_username_token(root, self.user, self.pw or ""):
             return 400, fault("Sender", "NotAuthorized", "Sender not authorized")
         host = host_header if host_header and re.fullmatch(r"[A-Za-z0-9.\-:\[\]]+", host_header) else None
-        pre = {TDS: "d", TR2: "m", TEV: "e", WSNT: "n"}.get(ns, "x")
+        pre = {TDS: "d", TR2: "m", TEV: "e", WSNT: "n", TAN: "a"}.get(ns, "x")
         f = getattr(self, f"{pre}_{name}", None)
         if f is None: return 400, fault("Receiver", "ActionNotSupported", f"{name} is not supported: mainship only detects and reports")
         try: return 200, envelope(f(op, host, path) if pre in "en" else f(op, host))
@@ -179,7 +183,7 @@ class OnvifServices:
                 '<tds:System DiscoveryResolve="false" DiscoveryBye="false" RemoteDiscovery="false" SystemBackup="false" SystemLogging="false"/>')
 
     def _media_caps(self):
-        return ('<tr2:ProfileCapabilities MaximumNumberOfProfiles="%d" ConfigurationsSupported="Metadata"/>'
+        return ('<tr2:ProfileCapabilities MaximumNumberOfProfiles="%d" ConfigurationsSupported="Analytics Metadata"/>'
                 '<tr2:StreamingCapabilities RTSPStreaming="true" RTPMulticast="false" RTP_RTSP_TCP="true"/>' % len(self.cameras))
 
     def d_GetServices(self, op, host):
@@ -192,6 +196,7 @@ class OnvifServices:
                 + svc(TDS, "device_service", f"<tds:Capabilities>{self._dev_caps()}</tds:Capabilities>", 2, 60)
                 + svc(TR2, "media2_service", f"<tr2:Capabilities>{self._media_caps()}</tr2:Capabilities>", 2, 60)
                 + svc(TEV, "event_service", f"<tev:Capabilities {self._event_caps()}/>", 2, 60)
+                + svc(TAN, "analytics_service", f"<tan:Capabilities {self._an_caps()}/>", 2, 60)
                 + "</tds:GetServicesResponse>")
 
     def d_GetServiceCapabilities(self, op, host):
@@ -221,6 +226,75 @@ class OnvifServices:
                 "<tt:Multicast><tt:Address><tt:Type>IPv4</tt:Type><tt:IPv4Address>0.0.0.0</tt:IPv4Address></tt:Address>"
                 "<tt:Port>0</tt:Port><tt:TTL>1</tt:TTL><tt:AutoStart>false</tt:AutoStart></tt:Multicast><tt:SessionTimeout>PT60S</tt:SessionTimeout>")
 
+    def _analytics(self, cam, tag="tt:Configurations"):
+        """VideoAnalyticsConfiguration for one camera: the detector module and the alert rule, both fixed (read-only)."""
+        return (f'<{tag} token="analytics_{_esc(cam)}"><tt:Name>mainship {_esc(cam)} analytics</tt:Name><tt:UseCount>1</tt:UseCount>'
+                f'<tt:AnalyticsEngineConfiguration>{self._module()}</tt:AnalyticsEngineConfiguration>'
+                f'<tt:RuleEngineConfiguration>{self._rule()}</tt:RuleEngineConfiguration></{tag}>')
+
+    def _module(self, tag="tt:AnalyticsModule"):
+        return (f'<{tag} Name="DroneDetector" Type="ms:DroneDetector"><tt:Parameters>'
+                '<tt:SimpleItem Name="DetectOnly" Value="true"/><tt:SimpleItem Name="ObjectType" Value="Drone"/></tt:Parameters></' + tag + '>')
+
+    def _rule(self, tag="tt:Rule"):
+        return (f'<{tag} Name="DroneAlert" Type="ms:DroneAlertRule"><tt:Parameters>'
+                '<tt:SimpleItem Name="Topic" Value="tns1:RuleEngine/mainship/DroneAlert"/></tt:Parameters></' + tag + '>')
+
+    def m_GetAnalyticsConfigurations(self, op, host):
+        ct = op.findtext(f"{{{TR2}}}ConfigurationToken"); pt = op.findtext(f"{{{TR2}}}ProfileToken")
+        cams = [c for c in self.cameras if (ct is None or ct == f"analytics_{c}") and (pt is None or pt == f"mainship_{c}")]
+        return "<tr2:GetAnalyticsConfigurationsResponse>" + "".join(self._analytics(c, "tr2:Configurations") for c in cams) + \
+            "</tr2:GetAnalyticsConfigurationsResponse>"
+
+    # ---------- analytics service (read-only) ----------
+    def _an_caps(self):
+        return 'RuleSupport="true" AnalyticsModuleSupport="true" RuleOptionsSupported="false" AnalyticsModuleOptionsSupported="false" SupportedMetadata="true"'
+
+    def _an_cam(self, op):
+        cam = self._cam(op.findtext(f"{{{TAN}}}ConfigurationToken"), "analytics_")
+        if cam is None: raise SoapFault("NoConfig", "No such analytics configuration")
+        return cam
+
+    def a_GetServiceCapabilities(self, op, host, path=None):
+        return f"<tan:GetServiceCapabilitiesResponse><tan:Capabilities {self._an_caps()}/></tan:GetServiceCapabilitiesResponse>"
+
+    def _desc(self, tag, name, params, messages=""):
+        items = "".join(f'<tt:SimpleItemDescription Name="{n}" Type="{t}"/>' for n, t in params)
+        return f'<{tag} Name="{name}" fixed="true" maxInstances="1"><tt:Parameters>{items}</tt:Parameters>{messages}</{tag}>'
+
+    def a_GetSupportedAnalyticsModules(self, op, host, path=None):
+        self._an_cam(op)
+        return ("<tan:GetSupportedAnalyticsModulesResponse><tan:SupportedAnalyticsModules>"
+                + self._desc("tt:AnalyticsModuleDescription", "ms:DroneDetector", [("DetectOnly", "xs:boolean"), ("ObjectType", "xs:string")])
+                + "</tan:SupportedAnalyticsModules></tan:GetSupportedAnalyticsModulesResponse>")
+
+    def a_GetAnalyticsModules(self, op, host, path=None):
+        self._an_cam(op)
+        return f"<tan:GetAnalyticsModulesResponse>{self._module('tan:AnalyticsModule')}</tan:GetAnalyticsModulesResponse>"
+
+    def a_GetSupportedRules(self, op, host, path=None):
+        self._an_cam(op)
+        si = lambda n, t: f'<tt:SimpleItemDescription Name="{n}" Type="{t}"/>'
+        msg = (f'<tt:Messages IsProperty="true"><tt:Source>{si("VideoSource", "tt:ReferenceToken")}</tt:Source>'
+               f'<tt:Key>{si("AlertId", "xs:int")}</tt:Key><tt:Data>{si("State", "xs:boolean")}{si("ObjectId", "xs:int")}'
+               f'{si("Type", "xs:string")}{si("Confidence", "xs:float")}</tt:Data><tt:ParentTopic>tns1:RuleEngine/mainship/DroneAlert</tt:ParentTopic></tt:Messages>')
+        return ("<tan:GetSupportedRulesResponse><tan:SupportedRules>"
+                + self._desc("tt:RuleDescription", "ms:DroneAlertRule", [("Topic", "xs:string")], msg)
+                + "</tan:SupportedRules></tan:GetSupportedRulesResponse>")
+
+    def a_GetRules(self, op, host, path=None):
+        self._an_cam(op)
+        return f"<tan:GetRulesResponse>{self._rule('tan:Rule')}</tan:GetRulesResponse>"
+
+    def a_GetSupportedMetadata(self, op, host, path=None):
+        from .onvif import frame_xml
+        sample = frame_xml([dict(target_id=1, confirmed=True, type_confidence=0.9, position={"lat": 0.0, "lon": 0.0, "alt_m": 0.0},
+                                 boxes=[dict(camera="sample", left=0.45, top=0.45, right=0.55, bottom=0.55, confidence=0.9)])], "sample", 0)
+        frame = re.search(r"<tt:Frame .*?</tt:Frame>", sample).group(0)
+        return (f'<tan:GetSupportedMetadataResponse><tan:AnalyticsModule Type="ms:DroneDetector">'
+                f'{frame.replace("<tt:Frame ", "<tan:SampleFrame ").replace("</tt:Frame>", "</tan:SampleFrame>")}'
+                f'</tan:AnalyticsModule></tan:GetSupportedMetadataResponse>')
+
     def _cam(self, token, prefix):
         return token[len(prefix):] if token and token.startswith(prefix) and token[len(prefix):] in self.cameras else None
 
@@ -229,6 +303,7 @@ class OnvifServices:
         cams = [c for c in self.cameras if want is None or want == f"mainship_{c}"]
         return "<tr2:GetProfilesResponse>" + "".join(
             f'<tr2:Profiles token="mainship_{_esc(c)}" fixed="true"><tr2:Name>mainship {_esc(c)}</tr2:Name><tr2:Configurations>'
+            f'{self._analytics(c, "tr2:Analytics")}'
             f'<tr2:Metadata token="meta_{_esc(c)}" GeoLocation="true">{self._meta(c)}</tr2:Metadata></tr2:Configurations></tr2:Profiles>'
             for c in cams) + "</tr2:GetProfilesResponse>"
 
