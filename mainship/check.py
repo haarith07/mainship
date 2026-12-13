@@ -183,7 +183,7 @@ def run_checks(config, load_models=True, cam_timeout=8.0, cert=None, key=None, n
             add(WARN if no2fa else OK, "two-factor", f"off for: {', '.join(no2fa)}" if no2fa else "on for every user")
 
     outs = cfg.get("outputs") or []
-    if not outs: add(OK, "outputs", "console only (add `outputs:` for MQTT, webhook, CoT/TAK, Milestone XProtect, SAPIENT or JSON lines)")
+    if not outs: add(OK, "outputs", "console only (add `outputs:` for MQTT, webhook, CoT/TAK, Milestone XProtect, ONVIF metadata, SAPIENT or JSON lines)")
     for o in outs:
         from .outputs import check_cfg
         bad = check_cfg(o); name = f"output {o.get('kind', '?')}"
@@ -198,6 +198,9 @@ def run_checks(config, load_models=True, cam_timeout=8.0, cert=None, key=None, n
             except ImportError: add(FAIL, name, "pip install protobuf"); continue
             if not ("lat" in s and "lon" in s): add(WARN, name, "no site lat/lon: SAPIENT reports will only carry bearings, not positions")
             else: add(OK, name, f"{o['host']}:{o['port']} (BSI Flex 335 v2.0)")
+        elif o["kind"] == "onvif":
+            if not o.get("username") or not o.get("password"): add(WARN, name, "no RTSP login: anyone who can reach the port can read the detections")
+            else: add(OK, name, f"rtsp://<this machine>:{o.get('port', 8554)}/mainship/<camera id> (ONVIF metadata)")
         elif o["kind"] == "milestone":
             unmapped = [c.get("id") for c in cfg.get("cameras", []) if c.get("id") not in (o.get("cameras") or {})]
             if unmapped and not o.get("source"): add(WARN, name, f"cameras not mapped to XProtect cameras: {', '.join(map(str, unmapped))}")

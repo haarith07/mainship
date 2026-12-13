@@ -8,6 +8,7 @@ Every output is built from the same record (schema `mainship.detection/1`, see d
     kind: cot       Cursor-on-Target XML over UDP, so drones show on TAK maps (needs the site's lat/lon)
     kind: milestone Milestone XProtect analytics event (XML over HTTP to the Event Server, port 9090) when an alert opens,
                     tied to the XProtect camera that saw it, with the box drawn on the video
+    kind: onvif     ONVIF analytics metadata stream per camera over RTSP (boxes on the video in a VMS; mainship/onvif.py)
     kind: sapient   SAPIENT / BSI Flex 335 v2.0 detection reports to a fusion node or C2 system (mainship/sapient.py)
 
 The same records are on the console server at GET /api/detections and WS /ws/detections.
@@ -227,12 +228,17 @@ class MilestoneSink(Sink):
         if len(self.done) > 20000: self.done.clear()
 
 
+def _onvif(cfg, **kw):
+    from .onvif import OnvifSink
+    return OnvifSink(cfg, **kw)
+
+
 def _sapient(cfg, **kw):
     from .sapient import SapientSink
     return SapientSink(cfg, **kw)
 
 
-KINDS = dict(jsonl=JsonlSink, webhook=WebhookSink, mqtt=MqttSink, cot=CotSink, milestone=MilestoneSink, sapient=_sapient)
+KINDS = dict(jsonl=JsonlSink, webhook=WebhookSink, mqtt=MqttSink, cot=CotSink, milestone=MilestoneSink, onvif=_onvif, sapient=_sapient)
 
 
 def check_cfg(o):
@@ -245,12 +251,14 @@ def check_cfg(o):
 
 class Outputs:
     """All of a site's outputs. publish(state) once per engine cycle; it decides which records are due."""
-    def __init__(self, cfgs, geo=None, sinks=None, site_name=None):
+    def __init__(self, cfgs, geo=None, sinks=None, site_name=None, cameras=None):
         self.geo = geo; self.sinks = sinks if sinks is not None else []
         for c in cfgs or []:
             bad = check_cfg(c)
             if bad: raise ValueError("; ".join(bad))
-            s = _sapient(c, geo=geo, site_name=site_name) if c["kind"] == "sapient" else KINDS[c["kind"]](c)
+            if c["kind"] == "sapient": s = _sapient(c, geo=geo, site_name=site_name)
+            elif c["kind"] == "onvif": s = _onvif(c, cameras=cameras)
+            else: s = KINDS[c["kind"]](c)
             s.kind = c["kind"]
             # TAK maps get only objects judged to be drones (or with an alert); the data outputs get every tracked object
             s.only_confirmed = bool(c.get("only_confirmed", c["kind"] in ("cot", "sapient")))
@@ -263,6 +271,8 @@ class Outputs:
         wall = time.time() if wall is None else wall
         recs = records(state, self.geo, wall); self.latest = recs
         for i, (s, every) in enumerate(self.sinks):
+            if getattr(s, "wants_every_cycle", False):          # video metadata: every object, every cycle
+                s.put([r for r in recs if not getattr(s, "only_confirmed", False) or r["confirmed"] or r["alert"]]); continue
             due = []
             for r in recs:
                 if getattr(s, "only_confirmed", False) and not (r["confirmed"] or r["alert"]): continue

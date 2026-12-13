@@ -54,10 +54,11 @@ cameras ─► detector ─► tracker ─► behaviour ─┘                  
 
 Every object becomes one JSON detection record ([schema](docs/detection.schema.json)), sent to whatever the site already
 runs: **MQTT**, a **webhook**, a **JSON lines** file, **Cursor-on-Target** so drones show on **TAK** maps,
-**Milestone XProtect** analytics events (an alarm on the right camera, box drawn on the video), or **SAPIENT**
+**Milestone XProtect** analytics events (an alarm on the right camera, box drawn on the video), an **ONVIF metadata
+stream** per camera over RTSP (the analytics stream of ONVIF Profile M), or **SAPIENT**
 (BSI Flex 335 v2.0, the UK MOD standard behind NATO's counter-drone interface) as a detect-only sensor node. Other software
 can also read `GET /api/detections` or `WS /ws/detections` with a key. Setup and examples: [docs/INTEGRATION.md](docs/INTEGRATION.md).
-ONVIF Profile M is next.
+Next: the ONVIF services that let a VMS discover those streams by itself.
 
 ## Quick start (no trained model needed)
 

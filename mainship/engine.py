@@ -130,7 +130,8 @@ class Engine:
                         for cam, c in zip(self.cams, cfg["cameras"])]
         self.fuser = Fuser(self.cams); self.alerts = AlertManager(self.store)
         self.state = {}; self.lock = threading.Lock(); self.stop = False; self.analyses = {}; self.air = []; self.rids = []
-        self.outputs = Outputs(cfg.get("outputs"), self.geo, site_name=self.site.get("name"))   # MQTT, webhook, CoT/TAK, VMS, SAPIENT (mainship/outputs.py)
+        self.outputs = Outputs(cfg.get("outputs"), self.geo, site_name=self.site.get("name"),
+                               cameras=[c["id"] for c in cfg.get("cameras", [])])   # MQTT, webhook, CoT/TAK, VMS, SAPIENT (mainship/outputs.py)
 
     def apply_calibration(self, cid, params, by="operator"):
         cam = next(c for c in self.cams if c.id == cid)

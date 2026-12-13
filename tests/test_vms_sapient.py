@@ -183,3 +183,91 @@ def test_frame_round_trip():
     m = S.status_report(S.node_uuid("x"), SITE)
     b = S.frame(m); assert struct.unpack("<I", b[:4])[0] == len(b) - 4
     frames, rest = S.read_frames(b + b + b[:3]); assert len(frames) == 2 and rest == b[:3]
+
+# ---------- ONVIF metadata over RTSP ----------
+import hashlib, xml.etree.ElementTree as ET                          # noqa: E402
+from mainship.onvif import OnvifSink, frame_xml, rtp_packets, sdp   # noqa: E402
+
+TT = "{http://www.onvif.org/ver10/schema}"
+
+
+def test_onvif_frame_coordinates_and_class():
+    [r] = records(state(target(alert=OPEN)), SITE)
+    doc = ET.fromstring(frame_xml([r], "north", 0))
+    f = doc.find(f"{TT}VideoAnalytics/{TT}Frame"); assert f.get("Source") == "north" and f.get("UtcTime").startswith("1970")
+    o = f.find(f"{TT}Object"); assert o.get("ObjectId") == "7"
+    bb = o.find(f"{TT}Appearance/{TT}Shape/{TT}BoundingBox").attrib
+    assert float(bb["left"]) == pytest.approx(-0.18) and float(bb["right"]) == pytest.approx(-0.14)
+    assert float(bb["top"]) == pytest.approx(0.4) and float(bb["bottom"]) == pytest.approx(0.37)   # y up: top > bottom
+    assert o.find(f"{TT}Appearance/{TT}Class/{TT}Type").text == "Drone"
+    assert float(o.find(f"{TT}Appearance/{TT}GeoLocation").get("lat")) == pytest.approx(r["position"]["lat"])
+    [u] = records(state(target(confirmed=False)), SITE)
+    assert ET.fromstring(frame_xml([u], "north")).find(f".//{TT}Class") is None             # not judged a drone: no class
+    assert ET.fromstring(frame_xml([r], "west")).find(f".//{TT}Object") is None              # another camera: empty frame
+
+
+def test_onvif_rtp_split_and_marker():
+    xml = "<x>" + "a" * 3000 + "</x>"
+    pk, nxt = rtp_packets(xml, 65535, 1234, 99)
+    assert len(pk) == 3 and nxt == 65538
+    assert [p[1] & 0x80 for p in pk] == [0, 0, 0x80] and all(p[1] & 0x7F == 107 for p in pk)
+    assert struct.unpack("!H", pk[1][2:4])[0] == 0 and b"".join(p[12:] for p in pk) == xml.encode()
+    assert "vnd.onvif.metadata/90000" in sdp("north")
+
+
+def _rtsp(sock, method, url, cseq, extra=""):
+    sock.sendall(f"{method} {url} RTSP/1.0\r\nCSeq: {cseq}\r\n{extra}\r\n".encode())
+    buf = b""
+    while b"\r\n\r\n" not in buf: buf += sock.recv(4096)
+    head, rest = buf.split(b"\r\n\r\n", 1)
+    h = dict(l.split(": ", 1) for l in head.decode().split("\r\n")[1:])
+    n = int(h.get("Content-Length", 0))
+    while len(rest) < n: rest += sock.recv(4096)
+    return head.decode().split("\r\n")[0], h, rest[:n].decode(), rest[n:]
+
+
+def test_onvif_rtsp_session_with_digest_login():
+    sink = OnvifSink(dict(port=0, username="vms", password="pw-123", bind="127.0.0.1"), cameras=["north", "east"]); sink.start()
+    url = f"rtsp://127.0.0.1:{sink.port}/mainship/north"
+    c = socket.create_connection(("127.0.0.1", sink.port), timeout=5)
+    line, h, _, _ = _rtsp(c, "DESCRIBE", url, 1)
+    assert "401" in line and 'nonce="' in h["WWW-Authenticate"]
+    nonce = h["WWW-Authenticate"].split('nonce="')[1].split('"')[0]
+    def auth(m, u, pw="pw-123"):
+        md5 = lambda s: hashlib.md5(s.encode()).hexdigest()
+        resp = md5(f"{md5('vms:mainship:' + pw)}:{nonce}:{md5(m + ':' + u)}")
+        return f'Authorization: Digest username="vms", realm="mainship", nonce="{nonce}", uri="{u}", response="{resp}"\r\n'
+    assert "401" in _rtsp(c, "DESCRIBE", url, 2, auth("DESCRIBE", url, "wrong"))[0]
+    line, h, body, _ = _rtsp(c, "DESCRIBE", url, 3, auth("DESCRIBE", url))
+    assert "200" in line and "vnd.onvif.metadata" in body
+    assert "404" in _rtsp(c, "DESCRIBE", url.replace("north", "nope"), 4, auth("DESCRIBE", url.replace("north", "nope")))[0]
+    line, h, _, _ = _rtsp(c, "SETUP", url + "/track1", 5, auth("SETUP", url + "/track1") + "Transport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n")
+    assert "200" in line and "interleaved=0-1" in h["Transport"]
+    sid = h["Session"].split(";")[0]
+    line, _, _, rest = _rtsp(c, "PLAY", url, 6, auth("PLAY", url) + f"Session: {sid}\r\n")
+    assert "200" in line
+    [r] = records(state(target(alert=OPEN)), SITE)
+    for _ in range(3): sink.put([r]); time.sleep(0.15)
+    buf = rest; docs = []; t0 = time.time(); cur = b""
+    while len(docs) < 2 and time.time() - t0 < 5:
+        while len(buf) < 4 or len(buf) < 4 + struct.unpack("!H", buf[2:4])[0]: buf += c.recv(65536)
+        assert buf[0:1] == b"$" and buf[1] == 0
+        n = struct.unpack("!H", buf[2:4])[0]; pkt = buf[4:4 + n]; buf = buf[4 + n:]
+        cur += pkt[12:]
+        if pkt[1] & 0x80: docs.append(cur); cur = b""
+    assert len(docs) >= 2
+    o = ET.fromstring(docs[0]).find(f".//{TT}Object"); assert o.get("ObjectId") == "7"
+    assert sink.stats["clients"] == 1 and sink.stats["frames"] >= 2
+    c.close(); sink.close()
+
+
+def test_outputs_feed_onvif_every_cycle():
+    out = Outputs([dict(kind="onvif", port=0, bind="127.0.0.1")], SITE, cameras=["north"])
+    s = out.sinks[0][0]; got = []; s.send = lambda recs: got.append(recs)
+    for w in (1.0, 1.1, 1.2): out.publish(state(target()), wall=w)                  # no rate limit for video metadata
+    out.publish(state(), wall=1.3)                                                     # and empty frames too
+    for _ in range(40):
+        if len(got) == 4: break
+        time.sleep(0.05)
+    assert [len(g) for g in got] == [1, 1, 1, 0]
+    out.close()

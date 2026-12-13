@@ -9,6 +9,7 @@ cameras ─► mainship ─► detection record (mainship.detection/1) ─┬─
                                                                   ├─► MQTT
                                                                   ├─► Cursor-on-Target (TAK maps)
                                                                   ├─► Milestone XProtect analytics events (VMS alarms)
+                                                                  ├─► ONVIF analytics metadata over RTSP (boxes on VMS video)
                                                                   ├─► SAPIENT / BSI Flex 335 v2.0 (counter-drone C2)
                                                                   └─► GET /api/detections, WS /ws/detections
 ```
@@ -48,6 +49,7 @@ Add an `outputs:` list to the site file. Any number, any mix. `python -m mainshi
 | `mqtt` | `host`, `port`, `topic`, `username`, `password`, `tls`, `qos` | `<topic>/detections/<target id>`; when it has an alert also `<topic>/alerts/<alert id>` (retained) |
 | `cot` | `host` (default `239.2.3.1`), `port` (default `6969`), `stale_s`, `ttl` | Cursor-on-Target XML over UDP, for objects with a GPS position |
 | `milestone` | `host`, `port` (default `9090`), `cameras`, `message`, `source` | a Milestone XProtect analytics event per camera when an alert opens |
+| `onvif` | `port` (default `8554`), `username`, `password`, `bind` | an ONVIF metadata stream per camera over RTSP: every object's box, ~5 frames a second |
 | `sapient` | `host`, `port`, `node_id`, `status_interval_s`, `name` | SAPIENT (BSI Flex 335 v2.0) registration, heartbeats and detection reports over TCP |
 
 Every output also takes `interval_s`, `queue` (default 1000) and `only_confirmed` (send only objects judged to be drones,
@@ -130,6 +132,29 @@ The message classes are generated from Dstl's published proto files (`mainship/s
 files (`mainship.sapient.validate`), the first checks Dstl's test harness makes. It has not yet been run against the
 harness itself or a real fusion node.
 
+### ONVIF analytics metadata (Profile M stream)
+
+`kind: onvif` runs a small RTSP server with one metadata-only stream per camera:
+`rtsp://<mainship machine>:8554/mainship/<camera id>`. Each engine cycle (about 5 a second, also when nothing is seen)
+it sends an ONVIF `tt:MetadataStream` document with a `tt:Frame` for that camera and one `tt:Object` per object:
+its box (`Shape/BoundingBox`, ONVIF normalised coordinates, -1 to 1 with y up), `Class/Type` = `Drone` with a likelihood
+once mainship judges it a drone, and `GeoLocation` when two or more cameras fix it. Transport is RTP over the RTSP
+connection or over UDP, the document split across RTP packets with the marker bit on the last one, as in the ONVIF
+Streaming spec. Set `username` and `password`: the stream then needs an RTSP digest login, like a camera's.
+
+```yaml
+outputs:
+  - kind: onvif
+    port: 8554
+    username: vms
+    password: CHANGE-ME-long-random
+```
+
+Tested: the documents pass ONVIF's own `metadatastream.xsd` (XSD 1.1), and `ffmpeg` reads the stream over TCP and UDP
+with the login, and refuses a wrong password. Not built yet: the ONVIF SOAP services (device, media2, analytics) that
+let a VMS find this stream by itself. Until then, add it to the VMS as a metadata source at the URL above, or use the
+Milestone output for alarms.
+
 ### Genetec and other VMSs
 
 Use the webhook or MQTT output with the VMS's generic event or rule integration, so a mainship alert can raise a VMS
@@ -137,7 +162,7 @@ alarm and bookmark the camera.
 
 ### Planned
 
-- **ONVIF Profile M** metadata stream (overlays and search in any Profile M VMS).
+- ONVIF **device / media2 / analytics services**, so a Profile M VMS discovers mainship's metadata streams by itself.
 - A run against **Dstl's SAPIENT test harness** and middleware, and an XProtect test system.
 
 All are built from the same record, so anything that reads the record now keeps working.
