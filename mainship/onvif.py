@@ -100,6 +100,8 @@ class OnvifSink(Sink):
 
     def __init__(self, cfg, cameras=None, sock=None, site_name=None):
         super().__init__(cfg)
+        if not (cfg.get("username") and cfg.get("password")) and not cfg.get("allow_no_login"):
+            raise ValueError("onvif output needs `username` and `password` (or `allow_no_login: true` on a closed test network)")
         self.cameras = list(cameras or []); self.sessions = {}; self.slock = threading.Lock()
         self.user, self.pw = cfg.get("username"), cfg.get("password"); self.realm = "mainship"
         self.nonce = os.urandom(16).hex()

@@ -246,6 +246,7 @@ def check_cfg(o):
     k = o.get("kind")
     if k not in KINDS: return [f"unknown output kind {k!r} (use one of {', '.join(KINDS)})"]
     need = dict(jsonl=["path"], webhook=["url"], milestone=["host"], sapient=["host", "port"]).get(k, [])
+    if k == "onvif" and not o.get("allow_no_login"): need = ["username", "password"]
     return [f"{k} output needs `{n}`" for n in need if not o.get(n)]
 
 

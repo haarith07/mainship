@@ -262,7 +262,7 @@ def test_onvif_rtsp_session_with_digest_login():
 
 
 def test_outputs_feed_onvif_every_cycle():
-    out = Outputs([dict(kind="onvif", port=0, bind="127.0.0.1", services=False)], SITE, cameras=["north"])
+    out = Outputs([dict(kind="onvif", port=0, bind="127.0.0.1", services=False, allow_no_login=True)], SITE, cameras=["north"])
     s = out.sinks[0][0]; got = []; s.send = lambda recs: got.append(recs)
     for w in (1.0, 1.1, 1.2): out.publish(state(target()), wall=w)                  # no rate limit for video metadata
     out.publish(state(), wall=1.3)                                                     # and empty frames too
@@ -362,7 +362,7 @@ def test_onvif_alert_events_pullpoint():
 
 
 def test_onvif_events_do_not_flicker():
-    sink = OnvifSink(dict(port=0, bind="127.0.0.1", services=False, event_hold_s=3), cameras=["north", "east"])
+    sink = OnvifSink(dict(port=0, bind="127.0.0.1", services=False, event_hold_s=3, allow_no_login=True), cameras=["north", "east"])
     rec = lambda cams, status="open": dict(target_id=7, cameras=cams, type="quadcopter", type_confidence=0.9, alert=dict(id=3, status=status))
     assert len(sink.alert_events([rec(["north", "east"])], now=0)) == 2
     assert sink.alert_events([rec(["north"])], now=1) == []                     # east dropped out for a moment
@@ -389,4 +389,43 @@ def test_onvif_analytics_service_read_only():
     assert code == 400 and "ActionNotSupported" in ET.tostring(r).decode()
     code, r = soap(med, "<tr2:GetProfiles/>")
     assert r.find(f".//{{{TR2}}}Configurations/{{{TR2}}}Analytics").get("token") == "analytics_north"
+    sink.close()
+
+
+def test_sapient_alert_lifecycle():
+    n = S.node_uuid("Test site")
+    sink = S.SapientSink(dict(host="x", port=1), SITE, "Test site", connect=lambda: None)
+    sent = []; sink.sock = object(); sink._send = sent.append
+    def rec(status, decision=None):
+        [r] = records(state(target(alert=dict(id=3, status=status, decision=decision))), SITE); return r
+    for r in (rec("open"), rec("open"), rec("open", "confirm"), rec("lost", "confirm"), rec("lost", "confirm")): sink.send([r])
+    alerts = [m.alert for m in sent if m.WhichOneof("content") == "alert"]
+    assert [a.status for a in alerts] == [1, 2, 5]                 # ACTIVE, ACKNOWLEDGE, CLEAR; no repeats
+    assert len({a.alert_id for a in alerts}) == 1 and all(S.validate(m) == [] for m in sent)
+    dr = next(m.detection_report for m in sent if m.WhichOneof("content") == "detection_report")
+    assert alerts[0].associated_detection[0].object_id == dr.object_id and alerts[0].location.y == dr.location.y
+    [r] = records(state(target(4, alert=dict(id=9, status="open"))), SITE); sink.send([r])
+    [r] = records(state(target(4, alert=dict(id=9, status="lost"))), SITE); sink.send([r])
+    assert [m.alert.status for m in sent if m.WhichOneof("content") == "alert"][-2:] == [1, 5]   # ACTIVE, CLEAR
+
+
+def test_onvif_needs_a_login_and_rejects_replays():
+    with pytest.raises(ValueError): OnvifSink(dict(port=0, bind="127.0.0.1", services=False), cameras=["north"])
+    assert check_cfg(dict(kind="onvif")) == ["onvif output needs `username`", "onvif output needs `password`"]
+    assert check_cfg(dict(kind="onvif", allow_no_login=True)) == []
+    sink = OnvifSink(dict(port=0, http_port=0, bind="127.0.0.1", advertise_host="127.0.0.1", discovery=False,
+                          username="vms", password="pw-123456"), cameras=["north"], site_name="T")
+    url = sink.services.xaddr("device_service")
+    n = os.urandom(16); c = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    dg = base64.b64encode(hashlib.sha1(n + c.encode() + b"pw-123456").digest()).decode()
+    body = (f'<s:Envelope xmlns:s="{S12}" xmlns:tds="{TDS}"><s:Header><wsse:Security xmlns:wsse="{WSSE}" xmlns:wsu="{WSU}">'
+            f'<wsse:UsernameToken><wsse:Username>vms</wsse:Username><wsse:Password Type="x#PasswordDigest">{dg}</wsse:Password>'
+            f'<wsse:Nonce>{base64.b64encode(n).decode()}</wsse:Nonce><wsu:Created>{c}</wsu:Created></wsse:UsernameToken></wsse:Security>'
+            f'</s:Header><s:Body><tds:GetDeviceInformation/></s:Body></s:Envelope>').encode()
+    codes = []
+    for _ in range(2):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, body, {"Content-Type": "application/soap+xml"}), timeout=5) as r: codes.append(r.status)
+        except urllib.error.HTTPError as e: codes.append(e.code)
+    assert codes == [200, 400]                                   # the same signed request a second time is refused
     sink.close()

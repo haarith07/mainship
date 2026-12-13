@@ -117,6 +117,9 @@ TCP, each message a 4-byte little-endian length followed by a protobuf `SapientM
 - **DetectionReport** per record: lat/lon/alt when two or more cameras fix the object, otherwise azimuth/elevation from
   the camera (one bearing, no range); confidence; a classification only for objects judged to be drones or with an
   alert; velocity; the Remote ID serial as `id` when one is matched. The same object keeps the same `object_id`.
+- **Alert** when a mainship alert opens (`ACTIVE`), an operator confirms (`ACKNOWLEDGE`) or dismisses it (`REJECT`),
+  and when it ends (`CLEAR`), with its location, confidence and a link to the object's detection reports. Sent once per
+  change, not with every report. `AlertAck`s from the fusion node are counted in the output status.
 - **TaskAck: rejected** for any task. mainship takes no tasks: it detects and reports, nothing else.
 
 ```yaml
@@ -129,7 +132,8 @@ outputs:
 
 The message classes are generated from Dstl's published proto files (`mainship/sapient_pb`, Apache 2.0) and need
 `pip install protobuf`. Every message mainship builds is checked against the mandatory, ULID and UUID marks in those
-files (`mainship.sapient.validate`), the first checks Dstl's test harness makes. It has not yet been run against the
+files (`mainship.sapient.validate`), the first checks Dstl's test harness makes. SAPIENT itself has no login or
+encryption: run it on the protected network the fusion node is on, or over a VPN. It has not yet been run against the
 harness itself or a real fusion node.
 
 ### ONVIF analytics metadata (Profile M stream)
@@ -140,7 +144,9 @@ it sends an ONVIF `tt:MetadataStream` document with a `tt:Frame` for that camera
 its box (`Shape/BoundingBox`, ONVIF normalised coordinates, -1 to 1 with y up), `Class/Type` = `Drone` with a likelihood
 once mainship judges it a drone, and `GeoLocation` when two or more cameras fix it. Transport is RTP over the RTSP
 connection or over UDP, the document split across RTP packets with the marker bit on the last one, as in the ONVIF
-Streaming spec. Set `username` and `password`: the stream then needs an RTSP digest login, like a camera's.
+Streaming spec. `username` and `password` are required: the streams need an RTSP digest login, like a camera's, and the
+ONVIF services a WS-Security digest login (a captured request cannot be replayed). Only on a closed test network,
+`allow_no_login: true` turns the login off.
 
 ```yaml
 outputs:

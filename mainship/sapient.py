@@ -15,6 +15,8 @@ Dstl's middleware and test harness):
     StatusReport     every status_interval_s, with the site location
     DetectionReport  one per record: location (lat/lon/alt, when 2+ cameras fix it) or range-bearing (one camera),
                      velocity, confidence, classification, and the Remote ID serial when one is matched
+    Alert            when a mainship alert opens (ACTIVE), an operator confirms (ACKNOWLEDGE) or dismisses it (REJECT),
+                     or it ends (CLEAR); linked to the object's detection reports
     TaskAck          any Task is rejected: mainship only detects and reports, it never takes tasks
 
 mainship is detect-only. Nothing here can steer, track with or act on anything; a person decides what an object is.
@@ -146,6 +148,42 @@ def detection_report(node_id, r, object_id):
     return m
 
 
+ALERT_STATUS = {"open": 1, "confirm": 2, "dismiss": 3}          # ACTIVE, ACKNOWLEDGE (operator confirmed), REJECT (dismissed)
+
+
+def alert_state(r):
+    """SAPIENT AlertStatus for a record's mainship alert: active while open, acknowledged / rejected by an operator's
+    decision, cleared once lost, auto-rejected, matched to a known aircraft or merged."""
+    a = r.get("alert") or {}
+    if not a: return None
+    if a.get("status") != "open": return 5                                     # CLEAR: it is over
+    return ALERT_STATUS.get(a.get("decision") or "open", 1)
+
+
+def alert_message(node_id, r, alert_id, object_id):
+    """A SAPIENT Alert for a record that has a mainship alert (None if it has none)."""
+    sm, rg, dr, lo, rb, ve, sr, ta = _pb()
+    from .sapient_pb import alert_pb2 as al, associated_detection_pb2 as ad
+    st = alert_state(r)
+    if st is None: return None
+    m = message(node_id); a = m.alert; A = al.Alert
+    a.alert_id = alert_id; a.status = st; a.alert_type = A.ALERT_TYPE_WARNING
+    a.priority = A.DISCRETE_PRIORITY_HIGH if r.get("confirmed") else A.DISCRETE_PRIORITY_MEDIUM
+    a.confidence = float(min(1.0, r.get("type_confidence") or 0))
+    a.description = (f"Possible drone ({r.get('label') or r.get('type') or 'unknown type'}) seen by {', '.join(r.get('cameras', []))}. "
+                     "Detect-only sensor: an operator decides what it is.")[:250]
+    p, b = r.get("position") or {}, r.get("bearings") or []
+    if "lat" in p:
+        a.location.x = p["lon"]; a.location.y = p["lat"]; a.location.z = p.get("alt_m", 0.0)
+        a.location.coordinate_system = lo.LOCATION_COORDINATE_SYSTEM_LAT_LNG_DEG_M; a.location.datum = lo.LOCATION_DATUM_WGS84_E
+    elif b:
+        a.range_bearing.azimuth = b[0]["azimuth_deg"]; a.range_bearing.elevation = b[0]["elevation_deg"]
+        a.range_bearing.coordinate_system = rb.RANGE_BEARING_COORDINATE_SYSTEM_DEGREES_M; a.range_bearing.datum = rb.RANGE_BEARING_DATUM_TRUE
+    d = a.associated_detection.add(node_id=node_id, object_id=object_id, association_type=ad.ASSOCIATION_RELATION_PARENT)
+    _ts(d.timestamp)
+    return m
+
+
 def task_reject(node_id, task_id):
     *_, ta = _pb()
     m = message(node_id); a = m.task_ack
@@ -192,7 +230,8 @@ class SapientSink(Sink):
         self.interval = float(cfg.get("status_interval_s", 5)); self.name = cfg.get("name", f"mainship {site_name or ''}".strip())
         self._connect = connect or (lambda: socket.create_connection(self.addr, timeout=5))
         self.sock = None; self.objects = {}; self.next_status = 0.0; self.next_try = 0.0; self.first_status = True
-        self.stats.update(connected=False, registered=None, tasks_rejected=0)
+        self.stats.update(connected=False, registered=None, tasks_rejected=0, alerts_sent=0, alert_acks=0)
+        self.alert_ids = {}; self.alert_last = {}
         self.wlock = threading.Lock()
 
     def _send(self, m):
@@ -228,6 +267,7 @@ class SapientSink(Sink):
                     self.stats["registered"] = bool(m.registration_ack.acceptance)
                     if not m.registration_ack.acceptance:
                         self.stats["last_error"] = "registration rejected: " + "; ".join(m.registration_ack.ack_response_reason)[:180]
+                elif kind == "alert_ack": self.stats["alert_acks"] += 1
                 elif kind == "task":
                     try: self._send(task_reject(self.node_id, m.task.task_id)); self.stats["tasks_rejected"] += 1
                     except OSError: return
@@ -241,8 +281,17 @@ class SapientSink(Sink):
     def send(self, recs):
         if self.sock is None: self.stats["dropped"] += len(recs); return
         for r in recs:
-            m = detection_report(self.node_id, r, self.object_id(r["target_id"]))
+            oid = self.object_id(r["target_id"])
+            m = detection_report(self.node_id, r, oid)
             if m is not None: self._send(m)
+            a = r.get("alert")
+            if a:                                               # one Alert per change of the alert's state, not per report
+                st = alert_state(r)
+                if self.alert_last.get(a["id"]) != st:
+                    aid = self.alert_ids.setdefault(a["id"], ulid())
+                    am = alert_message(self.node_id, r, aid, oid)
+                    if am is not None: self._send(am); self.alert_last[a["id"]] = st; self.stats["alerts_sent"] += 1
+        if len(self.alert_ids) > 5000: self.alert_ids.clear(); self.alert_last.clear()
 
     def run(self):
         import queue

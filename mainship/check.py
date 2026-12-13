@@ -199,7 +199,7 @@ def run_checks(config, load_models=True, cam_timeout=8.0, cert=None, key=None, n
             if not ("lat" in s and "lon" in s): add(WARN, name, "no site lat/lon: SAPIENT reports will only carry bearings, not positions")
             else: add(OK, name, f"{o['host']}:{o['port']} (BSI Flex 335 v2.0)")
         elif o["kind"] == "onvif":
-            if not o.get("username") or not o.get("password"): add(WARN, name, "no RTSP login: anyone who can reach the port can read the detections")
+            if not o.get("username") or not o.get("password"): add(WARN, name, "allow_no_login: anyone who can reach the ports can read the detections")
             else: add(OK, name, f"rtsp://<this machine>:{o.get('port', 8554)}/mainship/<camera id> (ONVIF metadata)"
                       + (f"; ONVIF device http://<this machine>:{o.get('http_port', 8090)}/onvif/device_service" if o.get("services", True) else ""))
         elif o["kind"] == "milestone":

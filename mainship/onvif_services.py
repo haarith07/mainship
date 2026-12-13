@@ -98,6 +98,9 @@ class SoapFault(Exception):
     def __init__(self, sub, text): super().__init__(text); self.sub = sub
 
 
+_seen_nonces = {}; _nonce_lock = threading.Lock()
+
+
 def check_username_token(root, user, pw, max_age_s=300):
     """WS-Security UsernameToken with PasswordDigest = Base64(SHA1(nonce + created + password))."""
     tok = root.find(f".//{{{WSSE}}}UsernameToken")
@@ -111,7 +114,14 @@ def check_username_token(root, user, pw, max_age_s=300):
         if abs((datetime.now(timezone.utc) - created).total_seconds()) > max_age_s: return False
         want = base64.b64encode(hashlib.sha1(base64.b64decode(n) + c.encode() + pw.encode()).digest()).decode()
     except Exception: return False
-    return hmac.compare_digest(want, (p.text or "").strip())
+    if not hmac.compare_digest(want, (p.text or "").strip()): return False
+    with _nonce_lock:                        # a captured request cannot be replayed within the time window
+        now = time.time()
+        if len(_seen_nonces) > 10000:
+            for k in [k for k, t in _seen_nonces.items() if now - t > max_age_s]: _seen_nonces.pop(k)
+        if n in _seen_nonces: return False
+        _seen_nonces[n] = now
+    return True
 
 
 class OnvifServices:
