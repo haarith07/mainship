@@ -38,6 +38,7 @@
       "description": "present when only one camera sees it: direction only, no range",
       "items": {"type": "object", "properties": {"camera": {"type": "string"}, "azimuth_deg": {"type": "number"}, "elevation_deg": {"type": "number"}}}
     },
+    "test": {"type": "boolean", "description": "true only for the record `python -m mainship test-outputs` sends; never on a real detection"},
     "boxes": {
       "type": "array",
       "description": "where the object is in each camera's picture, as fractions of the frame (0 = left/top, 1 = right/bottom), for video overlays",

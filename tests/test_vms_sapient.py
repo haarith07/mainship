@@ -1,5 +1,5 @@
 """Milestone XProtect and SAPIENT (BSI Flex 335 v2.0) outputs."""
-import socket, struct, threading, time
+import json, socket, struct, threading, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 import pytest
@@ -429,3 +429,18 @@ def test_onvif_needs_a_login_and_rejects_replays():
         except urllib.error.HTTPError as e: codes.append(e.code)
     assert codes == [200, 400]                                   # the same signed request a second time is refused
     sink.close()
+
+
+def test_test_outputs_record_is_marked(tmp_path):
+    import yaml
+    from mainship.testout import test_record, run
+    from mainship.outputs import cot_xml
+    cfg = dict(site=dict(name="S", lat=42.06, lon=24.9), cameras=[dict(id="north")],
+               outputs=[dict(kind="jsonl", path=str(tmp_path / "o.jsonl")), dict(kind="sapient", host="h", port=1)])
+    r = test_record(cfg, SITE)
+    assert r["test"] is True and r["type"] == "test" and r["label"].startswith("TEST") and "lat" in r["position"]
+    x = cot_xml(dict(r, target_id="TEST")); assert 'callsign="MAINSHIP TEST"' in x and "TEST - not a real detection" in x
+    assert "TEST - not a real detection" in milestone_xml(r, "10.0.0.5")
+    p = tmp_path / "s.yaml"; p.write_text(yaml.safe_dump(cfg))
+    assert run(str(p)) == 0                                         # sapient is opt-in, so only the file is written
+    assert json.loads((tmp_path / "o.jsonl").read_text())["test"] is True

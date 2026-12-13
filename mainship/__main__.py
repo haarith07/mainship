@@ -3,6 +3,7 @@
   python -m mainship eval  <site dir>                   score a synthetic site against ground truth
   python -m mainship adduser <name> --role operator     add a console login (users file next to the site file)
   python -m mainship check <site.yaml> [--cert --key]   pre-flight health check (cameras, models, receivers, logins, TLS, clock)
+  python -m mainship test-outputs <site.yaml>          send one TEST detection to each output (TAK, MQTT, webhook, XProtect)
 """
 import argparse, sys
 
@@ -19,7 +20,12 @@ def main():
     c.add_argument("config"); c.add_argument("--cert", default=None); c.add_argument("--key", default=None)
     c.add_argument("--no-models", action="store_true", help="skip loading the models (faster)")
     c.add_argument("--cam-timeout", type=float, default=8.0)
+    t = sub.add_parser("test-outputs", help="send one clearly-marked TEST detection to each output")
+    t.add_argument("config"); t.add_argument("--kinds", nargs="*", default=None, help="only these kinds (sapient, onvif are opt-in)")
     a = ap.parse_args()
+    if a.cmd == "test-outputs":
+        from .testout import run as test_outputs
+        sys.exit(test_outputs(a.config, a.kinds))
     if a.cmd == "check":
         from .check import run_checks, print_report
         sys.exit(print_report(run_checks(a.config, not a.no_models, a.cam_timeout, a.cert, a.key)))

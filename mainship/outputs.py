@@ -81,12 +81,12 @@ def cot_xml(r, stale_s=10.0, uid_prefix="mainship"):
     if v.get("heading_deg") is not None:
         track = f'<track course={quoteattr(str(v["heading_deg"]))} speed={quoteattr(str(round((v.get("speed_kmh") or 0) / 3.6, 2)))}/>'
     alert = r.get("alert") or {}
-    remarks = f"{r.get('label') or 'object'}; confidence {r.get('type_confidence')}; cameras {','.join(r.get('cameras', []))}" + \
+    remarks = ("TEST - not a real detection; " if r.get("test") else "") + f"{r.get('label') or 'object'}; confidence {r.get('type_confidence')}; cameras {','.join(r.get('cameras', []))}" + \
               (f"; alert {alert['id']} {alert['status']}" if alert else "") + "; source mainship (detect-only)"
     return (f'<?xml version="1.0" encoding="UTF-8"?><event version="2.0" uid={quoteattr(uid)} '
             f'type={quoteattr(COT_TYPE.get(r.get("type"), COT_DEFAULT))} how="m-g" time="{t0}" start="{t0}" stale="{st}">'
             f'<point lat="{p["lat"]}" lon="{p["lon"]}" hae="{p.get("alt_m", 0)}" ce="{max(10.0, 0.02 * float(p.get("dist_m") or 0)):.0f}" le="25"/>'
-            f'<detail><contact callsign={quoteattr("UAS " + str(r["target_id"]))}/>{track}<remarks>{_esc(remarks)}</remarks></detail></event>')
+            f'<detail><contact callsign={quoteattr("MAINSHIP TEST" if r.get("test") else "UAS " + str(r["target_id"]))}/>{track}<remarks>{_esc(remarks)}</remarks></detail></event>')
 
 
 def _esc(s):
@@ -184,7 +184,7 @@ def milestone_xml(r, source, message="mainship drone alert", camera=None):
                  f"<BoundingBox><Top>{b['top']}</Top><Left>{b['left']}</Left><Bottom>{b['bottom']}</Bottom><Right>{b['right']}</Right></BoundingBox></Object>")
     p = r.get("position") or {}
     where = f" at {p['lat']}, {p['lon']}, {p.get('alt_m')} m" if "lat" in p else ""
-    desc = (f"{r.get('label') or 'object'} (confidence {r.get('type_confidence')}), seen by {', '.join(r.get('cameras', []))}{where}. "
+    desc = ("TEST - not a real detection. " if r.get("test") else "") + (f"{r.get('label') or 'object'} (confidence {r.get('type_confidence')}), seen by {', '.join(r.get('cameras', []))}{where}. "
             "mainship detects and reports only; an operator decides what it is.")
     return ('<?xml version="1.0" encoding="utf-8"?>'
             '<AnalyticsEvent xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="urn:milestone-systems">'

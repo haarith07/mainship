@@ -69,6 +69,14 @@ outputs:
 outputs_key: CHANGE-ME-long-random-string
 ```
 
+### Testing the wiring
+
+`python -m mainship test-outputs site.yaml` sends one clearly marked TEST detection to each output, 200 m north of the
+site centre: `"test": true`, label "TEST - mainship output test", TAK callsign "MAINSHIP TEST", "TEST - not a real
+detection" in the XProtect description. Check it arrives on the TAK map, in the broker, at the webhook and as an
+XProtect alarm. SAPIENT is only included with `--kinds sapient` (a fusion node may be live), and the ONVIF streams exist
+only while mainship runs.
+
 ### Reading records directly
 
 - `GET /api/detections` → `{"schema": "mainship.detection/1", "records": [...], "outputs": [...]}`, the newest records.
