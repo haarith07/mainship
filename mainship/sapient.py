@@ -77,7 +77,9 @@ def message(node_id, t=None):
     return m
 
 
-def registration(node_id, name="mainship", interval_s=5.0, version="0.1"):
+def registration(node_id, name="mainship", interval_s=5.0, version=None):
+    from . import __version__
+    version = version or __version__
     sm, rg, dr, lo, rb, ve, *_ = _pb(); R = rg.Registration
     LL, WGS = lo.LOCATION_COORDINATE_SYSTEM_LAT_LNG_DEG_M, lo.LOCATION_DATUM_WGS84_E
     m = message(node_id); r = m.registration

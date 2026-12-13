@@ -40,7 +40,8 @@ def make_auth(engine):
     return Auth(os.path.join(engine.dir, a.get("users", "users.yaml")), os.path.join(engine.dir, a.get("secret", ".mainship_secret")))
 
 def create_app(engine):
-    app = FastAPI(title="mainship", version="0.1.0")
+    from . import __version__
+    app = FastAPI(title="mainship", version=__version__)
     auth = make_auth(engine)
     OPEN = {"/login", "/api/login", "/favicon.ico", "/healthz"}
 

@@ -42,7 +42,7 @@ TNS1 = "http://www.onvif.org/ver10/topics"
 TOPIC = "tns1:RuleEngine/mainship/DroneAlert"
 DIALECT = "http://www.onvif.org/ver10/tev/topicExpression/ConcreteSet"
 MCAST = ("239.255.255.250", 3702)
-VERSION = "0.1"
+from . import __version__ as VERSION
 
 
 def _esc(s): return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")

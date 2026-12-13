@@ -6,6 +6,7 @@ requires-python = ">=3.10"
 dependencies = ["numpy>=1.26", "opencv-python-headless>=4.9", "pyyaml>=6", "pillow>=10", "fastapi>=0.110", "opentelemetry-api!=1.46.0", "uvicorn[standard]>=0.29"]
 [project.optional-dependencies]
 models = ["ultralytics>=8.3"]
+integrations = ["paho-mqtt>=2.0", "protobuf>=4.21"]
 dev = ["pytest>=8"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
