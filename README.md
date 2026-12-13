@@ -50,6 +50,13 @@ cameras ─► detector ─► tracker ─► behaviour ─┐
 cameras ─► detector ─► tracker ─► behaviour ─┘                        └─► launch zone
 ```
 
+## Connect it to other systems
+
+Every object becomes one JSON detection record ([schema](docs/detection.schema.json)), sent to whatever the site already
+runs: **MQTT**, a **webhook**, a **JSON lines** file, or **Cursor-on-Target** so drones show on **TAK** maps. Other software
+can also read `GET /api/detections` or `WS /ws/detections` with a key. Setup and examples: [docs/INTEGRATION.md](docs/INTEGRATION.md).
+ONVIF Profile M (video management systems) and SAPIENT (UK MOD / NATO) are next.
+
 ## Quick start (no trained model needed)
 
 ```bash

@@ -10,6 +10,7 @@ from .store import Store
 from .priors import prior
 from .geo import site_from_cfg
 from . import feeds
+from .outputs import Outputs
 
 def load_cameras(cfg, cfg_dir):
     """Cameras from the site file, with any saved calibration applied on top."""
@@ -129,6 +130,7 @@ class Engine:
                         for cam, c in zip(self.cams, cfg["cameras"])]
         self.fuser = Fuser(self.cams); self.alerts = AlertManager(self.store)
         self.state = {}; self.lock = threading.Lock(); self.stop = False; self.analyses = {}; self.air = []; self.rids = []
+        self.outputs = Outputs(cfg.get("outputs"), self.geo)     # MQTT, webhook, CoT/TAK, JSON lines (mainship/outputs.py)
 
     def apply_calibration(self, cid, params, by="operator"):
         cam = next(c for c in self.cams if c.id == cid)
@@ -161,7 +163,9 @@ class Engine:
             self.alerts.update(t, self.fuser.targets, analyses)
             for T in self.fuser.targets.values():
                 if T.hist and T.hist[-1][0] == t: self.store.point(T.id, t, T.hist[-1][1])
-            with self.lock: self.state = self._state(t, cam_tracks)
+            st = self._state(t, cam_tracks); st["outputs"] = self.outputs.status()
+            with self.lock: self.state = st
+            self.outputs.publish(st)
 
     def _state(self, t, cam_tracks):
         targets = []

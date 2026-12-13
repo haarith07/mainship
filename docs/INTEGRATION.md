@@ -1,0 +1,89 @@
+# Connecting mainship to other systems
+
+mainship turns every object its cameras see into one **detection record** and sends that record to the systems a site
+already runs. The record is the same everywhere; only the way it is sent changes.
+
+```
+cameras ─► mainship ─► detection record (mainship.detection/1) ─┬─► JSON lines file
+                                                                  ├─► webhook (HTTP POST)
+                                                                  ├─► MQTT
+                                                                  ├─► Cursor-on-Target (TAK maps)
+                                                                  └─► GET /api/detections, WS /ws/detections
+```
+
+mainship only detects and reports. A record says what the cameras saw. It never says an object is hostile; a person decides.
+
+## The record
+
+Schema: [`detection.schema.json`](detection.schema.json). Example (two cameras, site GPS set, alert open):
+
+```json
+{"schema": "mainship.detection/1", "site": "Example site", "time": "2026-12-13T18:04:11.250Z", "t": 512.4,
+ "target_id": 7, "type": "quadcopter", "label": "Quadcopter", "type_confidence": 0.83, "confirmed": true,
+ "cameras": ["north_mast", "east_mast"],
+ "position": {"x_m": 300.0, "y_m": 400.0, "z_m": 80.0, "dist_m": 500, "lat": 42.0636, "lon": 24.9036, "alt_m": 240.0},
+ "velocity": {"east_ms": 3.0, "north_ms": 4.0, "up_ms": 0.0, "speed_kmh": 18, "heading_deg": 37},
+ "bearings": null, "alert": {"id": 3, "status": "open", "decision": null},
+ "known_aircraft": null, "remote_id": null}
+```
+
+- **position** needs two or more calibrated cameras. With one camera you get **bearings** (direction only) instead.
+- **lat / lon / alt_m** need `site: lat, lon, alt` in the site file.
+- Rejected objects (birds, the classifier's "not a drone") are not sent. Known aircraft are sent with `known_aircraft` set.
+- An object is sent at most every `interval_s` seconds (default 1), and at once when its alert opens, changes status or
+  gets an operator's decision.
+
+## Outputs
+
+Add an `outputs:` list to the site file. Any number, any mix. `python -m mainship check site.yaml` tests each one.
+
+| kind | settings | what it sends |
+|---|---|---|
+| `jsonl` | `path` | one record per line, appended |
+| `webhook` | `url`, `headers`, `timeout_s` | HTTP POST, a JSON list of the records due |
+| `mqtt` | `host`, `port`, `topic`, `username`, `password`, `tls`, `qos` | `<topic>/detections/<target id>`; when it has an alert also `<topic>/alerts/<alert id>` (retained) |
+| `cot` | `host` (default `239.2.3.1`), `port` (default `6969`), `stale_s`, `ttl` | Cursor-on-Target XML over UDP, for objects with a GPS position |
+
+Every output also takes `interval_s`, `queue` (default 1000) and `only_confirmed` (send only objects judged to be drones,
+or with an alert; default `true` for `cot`, `false` for the rest). Sending never slows detection: each output has its own
+thread and queue; if an output is down its queue fills and the oldest records are dropped and counted. The console's
+`/api/state` and `/api/detections` show each output's `sent`, `dropped`, `errors` and `last_error`.
+
+```yaml
+outputs:
+  - kind: mqtt
+    host: 192.168.1.40
+    topic: mainship/example-site
+  - kind: cot
+  - kind: webhook
+    url: https://example.org/mainship-in
+    headers: {Authorization: "Bearer CHANGE-ME"}
+outputs_key: CHANGE-ME-long-random-string
+```
+
+### Reading records directly
+
+- `GET /api/detections` → `{"schema": "mainship.detection/1", "records": [...], "outputs": [...]}`, the newest records.
+- `WS /ws/detections` → a JSON list of records each time they change (about 5 times a second).
+
+Both need a console login, or the header `x-mainship-key: <outputs_key>` (`?key=` also works on the WebSocket). The key
+opens only these two routes, nothing else.
+
+### TAK (ATAK, WinTAK, iTAK)
+
+With `kind: cot`, confirmed drones that two cameras place in 3D appear on TAK maps on the same network. The CoT type is always an
+unknown-affiliation UAS (`a-u-A-M-H-Q` rotary, `a-u-A-M-F-Q` fixed-wing, `a-u-A` other); the uid is
+`mainship-<site>-<target id>`; tracks go stale after `stale_s` (10 s) without an update. For a TAK server, point
+`host`/`port` at its UDP CoT input.
+
+### Video management systems (Milestone, Genetec)
+
+Today: use the webhook or MQTT output with the VMS's generic event or rule integration, so a mainship alert can raise a
+VMS alarm and bookmark the camera. Planned: ONVIF Profile M metadata, so detections draw on the video natively.
+
+### Planned
+
+- **ONVIF Profile M** metadata stream (VMS overlays and search).
+- **SAPIENT** (BSI Flex 335 v2) detection reports, for UK MOD and NATO counter-drone networks, checked with Dstl's test harness.
+
+Both will be built from the same record, so anything that reads the record now keeps working.

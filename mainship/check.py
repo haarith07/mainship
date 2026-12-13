@@ -182,6 +182,21 @@ def run_checks(config, load_models=True, cam_timeout=8.0, cert=None, key=None, n
             add(OK if admins else WARN, "logins", f"{len(users)} users, {len(admins)} admin" + ("" if admins else " — nobody can manage the site"))
             add(WARN if no2fa else OK, "two-factor", f"off for: {', '.join(no2fa)}" if no2fa else "on for every user")
 
+    outs = cfg.get("outputs") or []
+    if not outs: add(OK, "outputs", "console only (add `outputs:` for MQTT, webhook, CoT/TAK or JSON lines)")
+    for o in outs:
+        from .outputs import check_cfg
+        bad = check_cfg(o); name = f"output {o.get('kind', '?')}"
+        if bad: add(FAIL, name, "; ".join(bad)); continue
+        if o["kind"] == "cot" and not ("lat" in s and "lon" in s): add(FAIL, name, "CoT needs the site lat/lon (positions are sent as GPS)")
+        elif o["kind"] == "mqtt":
+            try: import paho.mqtt.client  # noqa: F401
+            except ImportError: add(FAIL, name, "pip install paho-mqtt"); continue
+            add(OK, name, f"{o.get('host', 'localhost')}:{o.get('port', 1883)} topic {o.get('topic', 'mainship')}")
+        elif o["kind"] == "webhook" and not str(o["url"]).startswith("https://"): add(WARN, name, "webhook is not https — detections go over the network in clear")
+        else: add(OK, name, o.get("url") or o.get("path") or f"{o.get('host', '239.2.3.1')}:{o.get('port', 6969)}")
+    k = cfg.get("outputs_key")
+    if k is not None and len(str(k)) < 20: add(WARN, "outputs key", "short — use 20+ random characters")
     add(*(lambda t: (t[0], "https", t[1]))(_tls(cert, key)))
     add(*(lambda t: (t[0], "clock sync", t[1]))(_clock()))
     return res

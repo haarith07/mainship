@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/haarith07/mainship/blob/main/docs/detection.schema.json",
+  "title": "mainship detection record",
+  "description": "One object seen by mainship at one moment. Sent by every output (JSON lines, webhook, MQTT) and served at GET /api/detections and WS /ws/detections. Site frame: x = east, y = north, z = up, metres from the site centre.",
+  "type": "object",
+  "required": ["schema", "time", "target_id", "type", "confirmed", "cameras"],
+  "properties": {
+    "schema": {"const": "mainship.detection/1"},
+    "site": {"type": ["string", "null"], "description": "site name from the site file"},
+    "time": {"type": "string", "format": "date-time", "description": "UTC, ISO 8601 with milliseconds"},
+    "t": {"type": ["number", "null"], "description": "engine clock in seconds (video time for recorded files)"},
+    "target_id": {"type": "integer", "description": "stable while the object is tracked; a re-found object may get a new id but keeps its alert"},
+    "type": {"type": ["string", "null"], "enum": ["quadcopter", "fpv_quad", "delta_owa", "fixed_wing_recon", "x_wing_loiter", "flying_wing", "drone", "unknown", null]},
+    "label": {"type": ["string", "null"], "description": "human-readable type, e.g. 'Quadcopter'"},
+    "type_confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    "confirmed": {"type": "boolean", "description": "enough evidence that this is a drone (bird check passed, seen long enough)"},
+    "cameras": {"type": "array", "items": {"type": "string"}, "description": "camera ids that see it now"},
+    "position": {
+      "type": ["object", "null"],
+      "description": "present when two or more cameras place the object in 3D",
+      "properties": {
+        "x_m": {"type": "number"}, "y_m": {"type": "number"}, "z_m": {"type": "number"},
+        "dist_m": {"type": ["number", "null"], "description": "ground distance from the site centre"},
+        "lat": {"type": "number"}, "lon": {"type": "number"},
+        "alt_m": {"type": "number", "description": "metres above sea level; lat/lon/alt only when the site file has its GPS position"}
+      }
+    },
+    "velocity": {
+      "type": ["object", "null"],
+      "properties": {
+        "east_ms": {"type": "number"}, "north_ms": {"type": "number"}, "up_ms": {"type": "number"},
+        "speed_kmh": {"type": ["number", "null"]}, "heading_deg": {"type": ["number", "null"], "description": "0 = north, clockwise; null when hovering"}
+      }
+    },
+    "bearings": {
+      "type": ["array", "null"],
+      "description": "present when only one camera sees it: direction only, no range",
+      "items": {"type": "object", "properties": {"camera": {"type": "string"}, "azimuth_deg": {"type": "number"}, "elevation_deg": {"type": "number"}}}
+    },
+    "alert": {
+      "type": ["object", "null"],
+      "properties": {
+        "id": {"type": "integer"},
+        "status": {"enum": ["open", "lost", "auto_rejected", "known_aircraft", "merged"]},
+        "decision": {"enum": ["confirm", "dismiss", null], "description": "an operator's decision, if any; a person always decides"}
+      }
+    },
+    "known_aircraft": {"type": ["string", "null"], "description": "callsign when flight data matched it to a known aircraft"},
+    "remote_id": {"type": ["object", "null"], "properties": {"serial": {"type": "string"}, "operator": {}}}
+  }
+}

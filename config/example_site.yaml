@@ -29,6 +29,19 @@ flight_data:            # known aircraft → labelled, never alerted
 remote_id:              # legal drones broadcast serial + pilot position
   kind: http            # receivers POST JSON to /api/remoteid with header x-mainship-key; or `kind: udp` + `port: 4777`
   key: CHANGE-ME-long-random-string
+outputs:                # send detections to other systems (docs/INTEGRATION.md). Same record everywhere: docs/detection.schema.json
+  - kind: mqtt          # each object -> <topic>/detections/<id>, alerts -> <topic>/alerts/<id> (retained)
+    host: 192.168.1.40
+    port: 1883
+    topic: mainship/example-site
+  - kind: cot           # drones with a 3D fix appear on TAK maps (ATAK/WinTAK) as unknown-affiliation UAS tracks
+    host: 239.2.3.1     # TAK SA multicast; or a TAK server's UDP input
+    port: 6969
+  # - kind: webhook     # HTTP POST a JSON list of records
+  #   url: https://example.org/mainship-in
+  # - kind: jsonl       # append one record per line to a file
+  #   path: detections.jsonl
+# outputs_key: CHANGE-ME-long-random-string   # lets other systems read GET /api/detections and WS /ws/detections without a login
 cameras:
   # Position in metres from the site centre (x = east, y = north, z = height above ground).
   # azimuth / elevation / hfov / roll are starting guesses — fix them with the Calibrate page (saved to calibration.yaml).

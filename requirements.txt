@@ -6,6 +6,7 @@ fastapi>=0.110
 opentelemetry-api!=1.46.0   # 1.46.0 (4 Dec 2026) changed get_logger(); fastapi's telemetry middleware then raises TypeError on every request
 uvicorn[standard]>=0.29
 onnxruntime>=1.17   # drone-type classifier
+paho-mqtt>=2.0      # MQTT output (outputs: kind: mqtt)
 # for the trained detector: rfdetr (Apache 2.0). ultralytics only for research comparisons:
 # rfdetr>=1.7
 # ultralytics>=8.3

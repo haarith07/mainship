@@ -1,5 +1,5 @@
 """HTTP + WebSocket API, login, and the operator console."""
-import asyncio, json, os
+import asyncio, hmac, json, os
 import cv2
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request, Depends
 from fastapi.responses import FileResponse, Response, StreamingResponse, JSONResponse, RedirectResponse
@@ -49,12 +49,19 @@ def create_app(engine):
         tok = req_or_ws.cookies.get(COOKIE)
         return auth.verify(tok) if tok else None
 
+    # other systems (VMS bridges, scripts, dashboards) read detections with a key instead of a login: `outputs_key:` in the site file
+    def key_ok(req_or_ws):
+        want = engine.cfg.get("outputs_key")
+        got = req_or_ws.headers.get("x-mainship-key") or req_or_ws.query_params.get("key")
+        return bool(want and got and hmac.compare_digest(str(want), str(got)))
+
     @app.middleware("http")
     async def gate(request: Request, call_next):
         p = request.url.path
         if auth is not None and p not in OPEN and not user_of(request):
             if p.startswith("/api/remoteid") and request.headers.get("x-mainship-key") == engine.cfg.get("remote_id", {}).get("key"):
                 return await call_next(request)          # receiver bridges post with a shared key instead of a login
+            if p == "/api/detections" and key_ok(request): return await call_next(request)
             if p.startswith("/api/"): return JSONResponse({"detail": "login required"}, status_code=401)
             return RedirectResponse("/login")
         return await call_next(request)
@@ -166,6 +173,21 @@ def create_app(engine):
         if engine.rid is None: raise HTTPException(400, "remote_id not configured in the site file")
         m = await request.json(); n = sum(engine.rid.ingest(x) for x in (m if isinstance(m, list) else [m]))
         return {"accepted": n}
+
+    # ---------- detections for other systems (schema mainship.detection/1, docs/INTEGRATION.md) ----------
+    @app.get("/api/detections")
+    def detections():
+        return JSONResponse(dict(schema="mainship.detection/1", records=engine.outputs.latest, outputs=engine.outputs.status()))
+    @app.websocket("/ws/detections")
+    async def ws_detections(sock: WebSocket):
+        if auth is not None and not user_of(sock) and not key_ok(sock): await sock.close(code=4401); return
+        await sock.accept(); seen = None
+        try:
+            while True:
+                recs = engine.outputs.latest
+                if recs is not seen: await sock.send_text(json.dumps(recs)); seen = recs
+                await asyncio.sleep(0.2)
+        except (WebSocketDisconnect, RuntimeError): pass
 
     @app.websocket("/ws")
     async def ws(sock: WebSocket):
