@@ -303,7 +303,7 @@ def test_onvif_device_and_media2_services():
     code, r = soap(dev, "<tds:GetDeviceInformation/>", pw="wrong"); assert code == 400
     code, r = soap(dev, "<tds:GetDeviceInformation/>"); assert code == 200 and r.find(f".//{TDSn}Model").text == "mainship"
     code, r = soap(dev, "<tds:GetServices><tds:IncludeCapability>false</tds:IncludeCapability></tds:GetServices>")
-    assert [s.findtext(f"{TDSn}Namespace") for s in r.iter(f"{TDSn}Service")] == [TDS, TR2]
+    assert [s.findtext(f"{TDSn}Namespace") for s in r.iter(f"{TDSn}Service")] == [TDS, TR2, "http://www.onvif.org/ver10/events/wsdl"]
     code, r = soap(dev, "<tds:GetScopes/>"); assert "onvif://www.onvif.org/Profile/M" in [x.text for x in r.iter(f"{TTn}ScopeItem")]
     code, r = soap(med, "<tr2:GetProfiles><tr2:Type>All</tr2:Type></tr2:GetProfiles>")
     assert [p.get("token") for p in r.iter(f"{TR2n}Profiles")] == ["mainship_north", "mainship_east"]
@@ -327,3 +327,47 @@ def test_ws_discovery_probe_match():
     assert "Profile/M" in m and s.probe_match(probe("")) is not None
     assert s.probe_match(probe("<d:Types>dn:Printer</d:Types>")) is None and s.probe_match(b"junk") is None
     s.close()
+
+
+def test_onvif_alert_events_pullpoint():
+    sink = OnvifSink(dict(port=0, http_port=0, bind="127.0.0.1", advertise_host="127.0.0.1", discovery=False,
+                          username="vms", password="pw-123456"), cameras=["north", "east"], site_name="T")
+    ev_url = sink.services.xaddr("event_service")
+    TEVn, WSNTn = "{http://www.onvif.org/ver10/events/wsdl}", "{http://docs.oasis-open.org/wsn/b-2}"
+    rec = lambda status, decision=None: dict(target_id=7, cameras=["north", "east"], type="quadcopter", type_confidence=0.9,
+                                             confirmed=True, boxes=[], position=None, alert=dict(id=3, status=status, decision=decision))
+    tev = 'xmlns:tev="http://www.onvif.org/ver10/events/wsdl"'
+    sink.send([rec("open")])                                                 # already open when the VMS subscribes
+    code, r = soap(ev_url, f"<tev:CreatePullPointSubscription {tev}><tev:InitialTerminationTime>PT30S</tev:InitialTerminationTime></tev:CreatePullPointSubscription>")
+    assert code == 200
+    addr = r.find(f".//{{http://www.w3.org/2005/08/addressing}}Address").text
+    pull = f"<tev:PullMessages {tev}><tev:Timeout>PT1S</tev:Timeout><tev:MessageLimit>10</tev:MessageLimit></tev:PullMessages>"
+    def msgs(r):
+        out = []
+        for n in r.iter(f"{WSNTn}NotificationMessage"):
+            m = n.find(f".//{TT}Message"); d = {i.get("Name"): i.get("Value") for i in m.iter(f"{TT}SimpleItem")}
+            out.append((n.findtext(f"{WSNTn}Topic"), m.get("PropertyOperation"), d["VideoSource"], d["State"]))
+        return out
+    got = msgs(soap(addr, pull)[1])
+    assert sorted(got) == [("tns1:RuleEngine/mainship/DroneAlert", "Initialized", c, "true") for c in ("east", "north")]
+    sink.send([rec("open")]); assert msgs(soap(addr, pull)[1]) == []                    # no change, no event
+    sink.send([rec("open", "dismiss")])                                               # operator dismissed it
+    assert sorted(m[2:] for m in msgs(soap(addr, pull)[1])) == [("east", "false"), ("north", "false")]
+    doc = ET.fromstring(frame_xml([], "north", events=[dict(alert=3, camera="north", state=True, target=7, t=0)]))
+    assert doc.find(f"{TT}Event/{WSNTn}NotificationMessage") is not None                # also in the metadata stream
+    code, r = soap(addr, '<wsnt:Unsubscribe xmlns:wsnt="http://docs.oasis-open.org/wsn/b-2"/>'); assert code == 200
+    code, r = soap(addr, pull); assert code == 400 and "ResourceUnknownFault" in ET.tostring(r).decode()
+    code, r = soap(ev_url, f"<tev:GetEventProperties {tev}/>"); assert code == 200 and b"DroneAlert" in ET.tostring(r)
+    sink.close()
+
+
+def test_onvif_events_do_not_flicker():
+    sink = OnvifSink(dict(port=0, bind="127.0.0.1", services=False, event_hold_s=3), cameras=["north", "east"])
+    rec = lambda cams, status="open": dict(target_id=7, cameras=cams, type="quadcopter", type_confidence=0.9, alert=dict(id=3, status=status))
+    assert len(sink.alert_events([rec(["north", "east"])], now=0)) == 2
+    assert sink.alert_events([rec(["north"])], now=1) == []                     # east dropped out for a moment
+    assert sink.alert_events([rec(["north", "east"])], now=1.5) == []           # and is back: no off/on
+    assert sink.alert_events([rec(["north"])], now=2) == []
+    [e] = sink.alert_events([rec(["north"])], now=5.1); assert (e["camera"], e["state"]) == ("east", False)   # gone 3 s+
+    [e] = sink.alert_events([rec(["north"], "lost")], now=5.2); assert (e["camera"], e["state"]) == ("north", False)  # closed: at once
+    sink.close()

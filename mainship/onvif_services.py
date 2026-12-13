@@ -6,6 +6,10 @@ Started by the `onvif` output (mainship/onvif.py) unless `services: false`:
                                                        GetServiceCapabilities, GetCapabilities, GetScopes
     http://<host>:<http_port>/onvif/media2_service    Media2: GetServiceCapabilities, GetProfiles, GetMetadataConfigurations,
                                                        GetStreamUri
+    http://<host>:<http_port>/onvif/event_service     Events: CreatePullPointSubscription, PullMessages, Renew, Unsubscribe,
+                                                       GetEventProperties, SetSynchronizationPoint. One topic,
+                                                       tns1:RuleEngine/mainship/DroneAlert: State true while an alert is open,
+                                                       per camera that sees it (Source VideoSource = camera id)
     WS-Discovery on 239.255.255.250:3702              answers Probe with this device's address and scopes
 
 One media profile per camera, holding only a metadata configuration (the VMS records the cameras' video directly).
@@ -26,6 +30,13 @@ WSSE = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secex
 WSU = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"
 WSD = "http://schemas.xmlsoap.org/ws/2005/04/discovery"
 WSA = "http://schemas.xmlsoap.org/ws/2004/08/addressing"
+TEV = "http://www.onvif.org/ver10/events/wsdl"
+WSNT = "http://docs.oasis-open.org/wsn/b-2"
+WSA10 = "http://www.w3.org/2005/08/addressing"
+WSTOP = "http://docs.oasis-open.org/wsn/t-1"
+TNS1 = "http://www.onvif.org/ver10/topics"
+TOPIC = "tns1:RuleEngine/mainship/DroneAlert"
+DIALECT = "http://www.onvif.org/ver10/tev/topicExpression/ConcreteSet"
 MCAST = ("239.255.255.250", 3702)
 VERSION = "0.1"
 
@@ -40,8 +51,38 @@ def local_ip():
 
 
 def envelope(body, header=""):
-    return (f'<?xml version="1.0" encoding="UTF-8"?><s:Envelope xmlns:s="{S12}" xmlns:tds="{TDS}" xmlns:tr2="{TR2}" xmlns:tt="{TT}">'
+    return (f'<?xml version="1.0" encoding="UTF-8"?><s:Envelope xmlns:s="{S12}" xmlns:tds="{TDS}" xmlns:tr2="{TR2}" xmlns:tt="{TT}" '
+            f'xmlns:tev="{TEV}" xmlns:wsnt="{WSNT}" xmlns:wsa="{WSA10}" xmlns:wstop="{WSTOP}" xmlns:tns1="{TNS1}">'
             f'<s:Header>{header}</s:Header><s:Body>{body}</s:Body></s:Envelope>')
+
+
+def iso(t=None):
+    return datetime.fromtimestamp(time.time() if t is None else t, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def duration_s(text, default):
+    """xs:duration like PT60S, PT1M30S, PT1H -> seconds (only the time part, which is what ONVIF clients send)."""
+    m = re.fullmatch(r"P(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?", (text or "").strip())
+    if not m or not text: return default
+    h, mi, se = (float(x or 0) for x in m.groups())
+    return h * 3600 + mi * 60 + se
+
+
+def alert_message(ev, op="Changed"):
+    """One ONVIF event message (tt:Message) for a mainship alert on one camera: State true while the alert is open."""
+    return (f'<wsnt:NotificationMessage><wsnt:Topic Dialect="{DIALECT}">{TOPIC}</wsnt:Topic><wsnt:Message>'
+            f'<tt:Message UtcTime="{iso(ev["t"])}" PropertyOperation="{op}"><tt:Source>'
+            f'<tt:SimpleItem Name="VideoSource" Value="{_esc(ev["camera"])}"/></tt:Source>'
+            f'<tt:Key><tt:SimpleItem Name="AlertId" Value="{int(ev["alert"])}"/></tt:Key><tt:Data>'
+            f'<tt:SimpleItem Name="State" Value="{"true" if ev["state"] else "false"}"/>'
+            f'<tt:SimpleItem Name="ObjectId" Value="{int(ev["target"])}"/>'
+            f'<tt:SimpleItem Name="Type" Value="{_esc(ev.get("type") or "unknown")}"/>'
+            f'<tt:SimpleItem Name="Confidence" Value="{float(ev.get("confidence") or 0):.3f}"/>'
+            f'</tt:Data></tt:Message></wsnt:Message></wsnt:NotificationMessage>')
+
+
+class _Sub:
+    def __init__(self, sid, until): self.id, self.until, self.q, self.cv = sid, until, [], threading.Condition()
 
 
 def fault(code, sub, text):
@@ -76,6 +117,7 @@ class OnvifServices:
         self.host = cfg.get("advertise_host") or local_ip()
         self.site = site_name or "site"
         self.uuid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"mainship-onvif:{self.site}"))
+        self.subs = {}; self.sublock = threading.Lock(); self.active = {}    # (alert, camera) -> last event, for Initialized
         outer = self
 
         class H(BaseHTTPRequestHandler):
@@ -112,9 +154,10 @@ class OnvifServices:
         if not (ns == TDS and name == "GetSystemDateAndTime") and self.user and not check_username_token(root, self.user, self.pw or ""):
             return 400, fault("Sender", "NotAuthorized", "Sender not authorized")
         host = host_header if host_header and re.fullmatch(r"[A-Za-z0-9.\-:\[\]]+", host_header) else None
-        f = getattr(self, f"{'d' if ns == TDS else 'm' if ns == TR2 else 'x'}_{name}", None)
+        pre = {TDS: "d", TR2: "m", TEV: "e", WSNT: "n"}.get(ns, "x")
+        f = getattr(self, f"{pre}_{name}", None)
         if f is None: return 400, fault("Receiver", "ActionNotSupported", f"{name} is not supported: mainship only detects and reports")
-        try: return 200, envelope(f(op, host))
+        try: return 200, envelope(f(op, host, path) if pre in "en" else f(op, host))
         except SoapFault as e: return 400, fault("Sender", e.sub, str(e))
 
     def d_GetSystemDateAndTime(self, op, host):
@@ -148,6 +191,7 @@ class OnvifServices:
         return ("<tds:GetServicesResponse>"
                 + svc(TDS, "device_service", f"<tds:Capabilities>{self._dev_caps()}</tds:Capabilities>", 2, 60)
                 + svc(TR2, "media2_service", f"<tr2:Capabilities>{self._media_caps()}</tr2:Capabilities>", 2, 60)
+                + svc(TEV, "event_service", f"<tev:Capabilities {self._event_caps()}/>", 2, 60)
                 + "</tds:GetServicesResponse>")
 
     def d_GetServiceCapabilities(self, op, host):
@@ -201,6 +245,89 @@ class OnvifServices:
         h = host.rsplit(":", 1)[0] if host and not host.startswith("[") else self.host   # the address the VMS used to reach us
         uri = f"rtsp://{h}:{self.rtsp_port}/mainship/{cam}"
         return f"<tr2:GetStreamUriResponse><tr2:Uri>{_esc(uri)}</tr2:Uri></tr2:GetStreamUriResponse>"
+
+    # ---------- events (PullPoint) ----------
+    def _event_caps(self):
+        return ('WSSubscriptionPolicySupport="false" WSPullPointSupport="false" WSPausableSubscriptionManagerInterfaceSupport="false" '
+                'MaxNotificationProducers="0" MaxPullPoints="10" PersistentNotificationStorage="false"')
+
+    def publish(self, events):
+        """Alert changes from the sink: [{alert, camera, state, target, type, confidence, t}]. Queued on every live subscription."""
+        now = time.time()
+        for ev in events:
+            k = (ev["alert"], ev["camera"])
+            if ev["state"]: self.active[k] = ev
+            else: self.active.pop(k, None)
+        msgs = [alert_message(ev) for ev in events]
+        with self.sublock:
+            for sid in [k for k, v in self.subs.items() if v.until < now]: self.subs.pop(sid)
+            subs = list(self.subs.values())
+        for sub in subs:
+            with sub.cv:
+                sub.q.extend(msgs); del sub.q[:-1000]; sub.cv.notify_all()
+
+    def _sub(self, path):
+        sid = (path or "").rstrip("/").rsplit("/", 1)[-1]
+        with self.sublock: sub = self.subs.get(sid)
+        if sub is None or sub.until < time.time(): raise SoapFault("ResourceUnknownFault", "No such subscription")
+        return sub
+
+    def e_GetServiceCapabilities(self, op, host, path):
+        return f"<tev:GetServiceCapabilitiesResponse><tev:Capabilities {self._event_caps()}/></tev:GetServiceCapabilitiesResponse>"
+
+    def e_CreatePullPointSubscription(self, op, host, path):
+        with self.sublock:
+            if len(self.subs) >= 10:
+                now = time.time(); [self.subs.pop(k) for k, v in list(self.subs.items()) if v.until < now]
+            if len(self.subs) >= 10: raise SoapFault("UnableToCreatePullPointFault", "Too many subscriptions")
+            ttl = min(duration_s(op.findtext(f"{{{TEV}}}InitialTerminationTime"), 60), 3600)
+            sub = _Sub(uuid.uuid4().hex, time.time() + ttl); self.subs[sub.id] = sub
+        sub.q = [alert_message(ev, "Initialized") for ev in self.active.values()]   # what is true right now
+        return (f"<tev:CreatePullPointSubscriptionResponse><tev:SubscriptionReference><wsa:Address>{self.xaddr('events/' + sub.id, host)}"
+                f"</wsa:Address></tev:SubscriptionReference><wsnt:CurrentTime>{iso()}</wsnt:CurrentTime>"
+                f"<wsnt:TerminationTime>{iso(sub.until)}</wsnt:TerminationTime></tev:CreatePullPointSubscriptionResponse>")
+
+    def e_PullMessages(self, op, host, path):
+        sub = self._sub(path)
+        wait = min(duration_s(op.findtext(f"{{{TEV}}}Timeout"), 10), 60)
+        limit = max(1, min(int(op.findtext(f"{{{TEV}}}MessageLimit") or 100), 1000))
+        with sub.cv:
+            if not sub.q: sub.cv.wait(timeout=wait)
+            got, sub.q = sub.q[:limit], sub.q[limit:]
+        return (f"<tev:PullMessagesResponse><tev:CurrentTime>{iso()}</tev:CurrentTime><tev:TerminationTime>{iso(sub.until)}"
+                f"</tev:TerminationTime>{''.join(got)}</tev:PullMessagesResponse>")
+
+    def e_SetSynchronizationPoint(self, op, host, path):
+        sub = self._sub(path)
+        with sub.cv: sub.q.extend(alert_message(ev, "Initialized") for ev in self.active.values()); sub.cv.notify_all()
+        return "<tev:SetSynchronizationPointResponse/>"
+
+    def e_GetEventProperties(self, op, host, path):
+        si = lambda n, t: f'<tt:SimpleItemDescription Name="{n}" Type="{t}"/>'
+        return ("<tev:GetEventPropertiesResponse><tev:TopicNamespaceLocation>http://www.onvif.org/onvif/ver10/topics/topicns.xml"
+                "</tev:TopicNamespaceLocation><wsnt:FixedTopicSet>true</wsnt:FixedTopicSet><wstop:TopicSet><tns1:RuleEngine><mainship>"
+                '<DroneAlert wstop:topic="true"><tt:MessageDescription IsProperty="true">'
+                f'<tt:Source>{si("VideoSource", "tt:ReferenceToken")}</tt:Source><tt:Key>{si("AlertId", "xs:int")}</tt:Key>'
+                f'<tt:Data>{si("State", "xs:boolean")}{si("ObjectId", "xs:int")}{si("Type", "xs:string")}{si("Confidence", "xs:float")}</tt:Data>'
+                "</tt:MessageDescription></DroneAlert></mainship></tns1:RuleEngine></wstop:TopicSet>"
+                f"<wsnt:TopicExpressionDialect>{DIALECT}</wsnt:TopicExpressionDialect>"
+                "<wsnt:TopicExpressionDialect>http://docs.oasis-open.org/wsn/t-1/TopicExpression/Concrete</wsnt:TopicExpressionDialect>"
+                "<tev:MessageContentFilterDialect>http://www.onvif.org/ver10/tev/messageContentFilter/ItemFilter</tev:MessageContentFilterDialect>"
+                "<tev:MessageContentSchemaLocation>http://www.onvif.org/onvif/ver10/schema/onvif.xsd</tev:MessageContentSchemaLocation>"
+                "</tev:GetEventPropertiesResponse>")
+
+    def n_Renew(self, op, host, path):
+        sub = self._sub(path)
+        tt_ = (op.findtext(f"{{{WSNT}}}TerminationTime") or "").strip()
+        try: ttl = datetime.fromisoformat(tt_.replace("Z", "+00:00")).timestamp() - time.time()    # an absolute time
+        except ValueError: ttl = duration_s(tt_, 60)                                                # or a duration
+        sub.until = time.time() + max(1.0, min(ttl, 3600))
+        return f"<wsnt:RenewResponse><wsnt:TerminationTime>{iso(sub.until)}</wsnt:TerminationTime><wsnt:CurrentTime>{iso()}</wsnt:CurrentTime></wsnt:RenewResponse>"
+
+    def n_Unsubscribe(self, op, host, path):
+        sub = self._sub(path)
+        with self.sublock: self.subs.pop(sub.id, None)
+        return "<wsnt:UnsubscribeResponse/>"
 
     # ---------- WS-Discovery ----------
     def _discovery_socket(self):

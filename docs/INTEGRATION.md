@@ -49,7 +49,7 @@ Add an `outputs:` list to the site file. Any number, any mix. `python -m mainshi
 | `mqtt` | `host`, `port`, `topic`, `username`, `password`, `tls`, `qos` | `<topic>/detections/<target id>`; when it has an alert also `<topic>/alerts/<alert id>` (retained) |
 | `cot` | `host` (default `239.2.3.1`), `port` (default `6969`), `stale_s`, `ttl` | Cursor-on-Target XML over UDP, for objects with a GPS position |
 | `milestone` | `host`, `port` (default `9090`), `cameras`, `message`, `source` | a Milestone XProtect analytics event per camera when an alert opens |
-| `onvif` | `port` (default `8554`), `username`, `password`, `bind`, `services`, `http_port` (default `8090`), `discovery`, `advertise_host` | an ONVIF metadata stream per camera over RTSP: every object's box, ~5 frames a second |
+| `onvif` | `port` (default `8554`), `username`, `password`, `bind`, `services`, `http_port` (default `8090`), `discovery`, `advertise_host`, `event_hold_s` | an ONVIF metadata stream per camera over RTSP: every object's box, ~5 frames a second |
 | `sapient` | `host`, `port`, `node_id`, `status_interval_s`, `name` | SAPIENT (BSI Flex 335 v2.0) registration, heartbeats and detection reports over TCP |
 
 Every output also takes `interval_s`, `queue` (default 1000) and `only_confirmed` (send only objects judged to be drones,
@@ -158,6 +158,13 @@ outputs:
   GetServiceCapabilities, GetCapabilities, GetScopes.
 - **Media2 service** `/onvif/media2_service`: one profile per camera (`mainship_<camera id>`) holding only a metadata
   configuration; GetStreamUri gives that camera's RTSP metadata stream.
+- **Event service** `/onvif/event_service`: PullPoint subscriptions (CreatePullPointSubscription, PullMessages,
+  Renew, Unsubscribe, SetSynchronizationPoint, GetEventProperties). One topic, `tns1:RuleEngine/mainship/DroneAlert`,
+  a property event per camera (Source `VideoSource` = camera id, Key `AlertId`, Data `State`, `ObjectId`, `Type`,
+  `Confidence`): `State` true while the alert is open, false when it closes, is lost or an operator dismisses it.
+  A new subscription first gets the alerts that are open right now (`Initialized`). A camera that loses sight of an
+  open alert's object for under `event_hold_s` (3 s) does not flip the alarm off and on. The same events also ride
+  the RTSP metadata stream as `tt:Event`. In the VMS, make a rule on this topic with `State = true`.
 
 Requests need a WS-Security UsernameToken with the same username/password (only GetSystemDateAndTime is open, as ONVIF
 requires). Everything else, including every Set or Create operation, answers `ActionNotSupported`: a VMS can read
@@ -169,7 +176,8 @@ for the analytics; then link each mainship profile's metadata to its camera in t
 
 Tested: the documents pass ONVIF's own `metadatastream.xsd` (XSD 1.1); `ffmpeg` reads the stream over TCP and UDP with
 the login and refuses a wrong password; a standard ONVIF client (python `zeep` with ONVIF's current device and Media2
-WSDLs, digest UsernameToken) runs every operation above, and `WSDiscovery` finds the device. Not yet tested with a real
+WSDLs, digest UsernameToken) runs every operation above including a PullPoint subscription during a live run, and
+`WSDiscovery` finds the device. Frames with events also pass `metadatastream.xsd`. Not yet tested with a real
 VMS, and not yet run through the ONVIF conformance test tool (members only).
 
 ### Genetec and other VMSs
@@ -179,7 +187,7 @@ alarm and bookmark the camera.
 
 ### Planned
 
-- ONVIF **event service** (alerts as ONVIF events) and **analytics service** (rules), the rest of Profile M.
+- ONVIF **analytics service** (GetSupportedRules / GetRules, read-only), the last part of Profile M mainship lacks.
 - A run against **Dstl's SAPIENT test harness** and middleware, an XProtect test system, and a real ONVIF VMS.
 
 All are built from the same record, so anything that reads the record now keeps working.

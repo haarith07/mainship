@@ -39,7 +39,7 @@ def _num(v): return f"{float(v):.4f}".rstrip("0").rstrip(".") if v not in (0, 0.
 def _esc(s): return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
-def frame_xml(recs, camera, utc=None):
+def frame_xml(recs, camera, utc=None, events=()):
     """One tt:MetadataStream document for one camera: every record with a box in that camera's picture."""
     t = datetime.fromtimestamp(time.time() if utc is None else utc, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     objs = []
@@ -56,8 +56,13 @@ def frame_xml(recs, camera, utc=None):
             if "lat" in p:
                 app += f'<tt:GeoLocation lon="{p["lon"]}" lat="{p["lat"]}" elevation="{p.get("alt_m", 0)}"/>'
             objs.append(f'<tt:Object ObjectId="{int(r["target_id"])}"><tt:Appearance>{app}</tt:Appearance></tt:Object>')
-    return (f'<?xml version="1.0" encoding="UTF-8"?><tt:MetadataStream xmlns:tt="{NS}"><tt:VideoAnalytics>'
-            f'<tt:Frame UtcTime="{t}" Source="{_esc(camera)}">{"".join(objs)}</tt:Frame></tt:VideoAnalytics></tt:MetadataStream>')
+    ev = ""
+    if events:                        # alert changes ride the same stream as tt:Event notifications
+        from .onvif_services import alert_message, WSNT, TNS1
+        ev = "<tt:Event>" + "".join(alert_message(e) for e in events) + "</tt:Event>"
+    xmlns = f'xmlns:tt="{NS}"' + (f' xmlns:wsnt="{WSNT}" xmlns:tns1="{TNS1}"' if events else "")
+    return (f'<?xml version="1.0" encoding="UTF-8"?><tt:MetadataStream {xmlns}><tt:VideoAnalytics>'
+            f'<tt:Frame UtcTime="{t}" Source="{_esc(camera)}">{"".join(objs)}</tt:Frame></tt:VideoAnalytics>{ev}</tt:MetadataStream>')
 
 
 def rtp_packets(xml, seq, ts, ssrc):
@@ -216,11 +221,37 @@ class OnvifSink(Sink):
             except Exception: pass
             self.q.put_nowait(recs)
 
+    def alert_events(self, recs, now=None):
+        """Alert changes since the last cycle, one per (alert, camera): state True when an alert opens, False when it
+        closes, is lost or an operator dismisses it."""
+        now = time.time() if now is None else now
+        hold = float(self.cfg.get("event_hold_s", 3))      # a camera briefly losing an open alert's object is not an alarm-off
+        cur, still_open = {}, set()
+        for r in recs:
+            a = r.get("alert") or {}
+            if a.get("status") == "open" and a.get("decision") != "dismiss":
+                still_open.add(a["id"])
+                for cam in r.get("cameras", []):
+                    cur[(a["id"], cam)] = dict(alert=a["id"], camera=cam, state=True, target=r["target_id"], type=r.get("type"),
+                                               confidence=r.get("type_confidence"), t=now)
+        prev = getattr(self, "_open", {}); seen = getattr(self, "_seen", {})
+        for k in cur: seen[k] = now
+        evs = [v for k, v in cur.items() if k not in prev]
+        keep = dict(cur)
+        for k, v in prev.items():
+            if k in cur: continue
+            if k[0] in still_open and now - seen.get(k, now) < hold: keep[k] = v; continue
+            evs.append(dict(v, state=False, t=now)); seen.pop(k, None)
+        self._open, self._seen = keep, seen
+        return evs
+
     def send(self, recs):
+        evs = self.alert_events(recs)
+        if evs and self.services: self.services.publish(evs)
         with self.slock: live = [s for s in self.sessions.values() if s.playing]
         docs = {}
         for s in live:
-            if s.camera not in docs: docs[s.camera] = frame_xml(recs, s.camera)
+            if s.camera not in docs: docs[s.camera] = frame_xml(recs, s.camera, events=[e for e in evs if e["camera"] == s.camera])
             try: s.send(docs[s.camera]); self.stats["frames"] += 1
             except OSError: s.playing = False
 
