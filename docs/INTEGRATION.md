@@ -49,7 +49,7 @@ Add an `outputs:` list to the site file. Any number, any mix. `python -m mainshi
 | `mqtt` | `host`, `port`, `topic`, `username`, `password`, `tls`, `qos` | `<topic>/detections/<target id>`; when it has an alert also `<topic>/alerts/<alert id>` (retained) |
 | `cot` | `host` (default `239.2.3.1`), `port` (default `6969`), `stale_s`, `ttl` | Cursor-on-Target XML over UDP, for objects with a GPS position |
 | `milestone` | `host`, `port` (default `9090`), `cameras`, `message`, `source` | a Milestone XProtect analytics event per camera when an alert opens |
-| `onvif` | `port` (default `8554`), `username`, `password`, `bind` | an ONVIF metadata stream per camera over RTSP: every object's box, ~5 frames a second |
+| `onvif` | `port` (default `8554`), `username`, `password`, `bind`, `services`, `http_port` (default `8090`), `discovery`, `advertise_host` | an ONVIF metadata stream per camera over RTSP: every object's box, ~5 frames a second |
 | `sapient` | `host`, `port`, `node_id`, `status_interval_s`, `name` | SAPIENT (BSI Flex 335 v2.0) registration, heartbeats and detection reports over TCP |
 
 Every output also takes `interval_s`, `queue` (default 1000) and `only_confirmed` (send only objects judged to be drones,
@@ -150,10 +150,27 @@ outputs:
     password: CHANGE-ME-long-random
 ```
 
-Tested: the documents pass ONVIF's own `metadatastream.xsd` (XSD 1.1), and `ffmpeg` reads the stream over TCP and UDP
-with the login, and refuses a wrong password. Not built yet: the ONVIF SOAP services (device, media2, analytics) that
-let a VMS find this stream by itself. Until then, add it to the VMS as a metadata source at the URL above, or use the
-Milestone output for alarms.
+**Found by the VMS by itself.** Unless `services: false`, mainship is also a small ONVIF device:
+
+- **WS-Discovery** (239.255.255.250:3702): answers a VMS's search with "NetworkVideoTransmitter", the scope
+  `onvif://www.onvif.org/Profile/M` and the device address. Turn off with `discovery: false`.
+- **Device service** `http://<host>:8090/onvif/device_service`: GetSystemDateAndTime, GetDeviceInformation, GetServices,
+  GetServiceCapabilities, GetCapabilities, GetScopes.
+- **Media2 service** `/onvif/media2_service`: one profile per camera (`mainship_<camera id>`) holding only a metadata
+  configuration; GetStreamUri gives that camera's RTSP metadata stream.
+
+Requests need a WS-Security UsernameToken with the same username/password (only GetSystemDateAndTime is open, as ONVIF
+requires). Everything else, including every Set or Create operation, answers `ActionNotSupported`: a VMS can read
+from mainship but cannot change it. If the VMS sees mainship at a different address than the one it detects for itself
+(NAT, Docker), set `advertise_host`. With Docker, discovery needs `network_mode: host`.
+
+The profiles carry metadata only. Add the real cameras to the VMS as usual for video, and mainship as an ONVIF device
+for the analytics; then link each mainship profile's metadata to its camera in the VMS.
+
+Tested: the documents pass ONVIF's own `metadatastream.xsd` (XSD 1.1); `ffmpeg` reads the stream over TCP and UDP with
+the login and refuses a wrong password; a standard ONVIF client (python `zeep` with ONVIF's current device and Media2
+WSDLs, digest UsernameToken) runs every operation above, and `WSDiscovery` finds the device. Not yet tested with a real
+VMS, and not yet run through the ONVIF conformance test tool (members only).
 
 ### Genetec and other VMSs
 
@@ -162,7 +179,7 @@ alarm and bookmark the camera.
 
 ### Planned
 
-- ONVIF **device / media2 / analytics services**, so a Profile M VMS discovers mainship's metadata streams by itself.
-- A run against **Dstl's SAPIENT test harness** and middleware, and an XProtect test system.
+- ONVIF **event service** (alerts as ONVIF events) and **analytics service** (rules), the rest of Profile M.
+- A run against **Dstl's SAPIENT test harness** and middleware, an XProtect test system, and a real ONVIF VMS.
 
 All are built from the same record, so anything that reads the record now keeps working.

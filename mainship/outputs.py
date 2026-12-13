@@ -257,7 +257,7 @@ class Outputs:
             bad = check_cfg(c)
             if bad: raise ValueError("; ".join(bad))
             if c["kind"] == "sapient": s = _sapient(c, geo=geo, site_name=site_name)
-            elif c["kind"] == "onvif": s = _onvif(c, cameras=cameras)
+            elif c["kind"] == "onvif": s = _onvif(c, cameras=cameras, site_name=site_name)
             else: s = KINDS[c["kind"]](c)
             s.kind = c["kind"]
             # TAK maps get only objects judged to be drones (or with an alert); the data outputs get every tracked object

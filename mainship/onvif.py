@@ -19,8 +19,9 @@ A VMS or analytics bridge that reads ONVIF metadata (for example Milestone AI Br
 any client of Profile M metadata) can draw the boxes on that camera's video and search them. Transport: RTP over the
 RTSP connection (interleaved TCP) or RTP over UDP unicast.
 
-This is the metadata stream of ONVIF Profile M. The SOAP device / media2 services that let a VMS discover it on its own
-are not built yet: the VMS is pointed at the stream URL. mainship only detects and reports.
+With `services: true` (the default) mainship is also a small ONVIF device (mainship/onvif_services.py): WS-Discovery,
+the device service and Media2 with one metadata profile per camera, so a VMS can find these streams by itself.
+mainship only detects and reports.
 """
 import hashlib, os, random, socket, struct, threading, time
 from datetime import datetime, timezone
@@ -92,7 +93,7 @@ class OnvifSink(Sink):
     """RTSP server for the per-camera ONVIF metadata streams. Every publish() cycle sends one frame on every playing stream."""
     wants_every_cycle = True
 
-    def __init__(self, cfg, cameras=None, sock=None):
+    def __init__(self, cfg, cameras=None, sock=None, site_name=None):
         super().__init__(cfg)
         self.cameras = list(cameras or []); self.sessions = {}; self.slock = threading.Lock()
         self.user, self.pw = cfg.get("username"), cfg.get("password"); self.realm = "mainship"
@@ -103,6 +104,11 @@ class OnvifSink(Sink):
         self.srv = sock; self.port = sock.getsockname()[1]
         self.stats.update(clients=0, frames=0)
         threading.Thread(target=self._accept, daemon=True).start()
+        self.services = None
+        if cfg.get("services", True):                 # ONVIF device/media2 services + WS-Discovery (mainship/onvif_services.py)
+            from .onvif_services import OnvifServices
+            self.services = OnvifServices(cfg, self.cameras, self.port, site_name)
+            self.stats.update(device_service=self.services.xaddr("device_service"), discovery=self.services.disc is not None)
 
     # ---------- RTSP ----------
     def _accept(self):
@@ -222,3 +228,4 @@ class OnvifSink(Sink):
         self.stop = True
         try: self.srv.close()
         except OSError: pass
+        if self.services: self.services.close()

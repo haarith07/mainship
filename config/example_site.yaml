@@ -48,7 +48,7 @@ outputs:                # send detections to other systems (docs/INTEGRATION.md)
   # - kind: onvif       # ONVIF metadata stream per camera: rtsp://<this machine>:8554/mainship/<camera id> (boxes on VMS video)
   #   port: 8554
   #   username: vms
-  #   password: CHANGE-ME-long-random
+  #   password: CHANGE-ME-long-random   # same login for the ONVIF device on http_port 8090 (VMSs find it by WS-Discovery)
   # - kind: sapient     # SAPIENT / BSI Flex 335 v2.0 sensor node: registration, heartbeats, detection reports (pip install protobuf)
   #   host: 192.168.1.50
   #   port: 5020

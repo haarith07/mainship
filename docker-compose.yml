@@ -6,6 +6,9 @@ services:
     image: mainship:0.1
     restart: unless-stopped
     ports: ["8000:8000"]
+    # Only with an `onvif` output: the RTSP metadata streams and the ONVIF services. For ONVIF discovery
+    # (WS-Discovery multicast) use `network_mode: host` instead of ports.
+    # ports: ["8000:8000", "8554:8554", "8090:8090"]
     volumes:
       - ./models:/app/models:ro
       - ./site:/site

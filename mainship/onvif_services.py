@@ -1,0 +1,245 @@
+"""ONVIF device + Media2 services and WS-Discovery, so a VMS can find mainship's metadata streams by itself.
+
+Started by the `onvif` output (mainship/onvif.py) unless `services: false`:
+
+    http://<host>:<http_port>/onvif/device_service    Device: GetSystemDateAndTime, GetDeviceInformation, GetServices,
+                                                       GetServiceCapabilities, GetCapabilities, GetScopes
+    http://<host>:<http_port>/onvif/media2_service    Media2: GetServiceCapabilities, GetProfiles, GetMetadataConfigurations,
+                                                       GetStreamUri
+    WS-Discovery on 239.255.255.250:3702              answers Probe with this device's address and scopes
+
+One media profile per camera, holding only a metadata configuration (the VMS records the cameras' video directly).
+GetStreamUri returns that camera's rtsp://.../mainship/<camera id> metadata stream. Requests need a WS-Security
+UsernameToken (digest) with the output's username/password, except GetSystemDateAndTime, as ONVIF requires.
+Nothing here can change any setting: every other operation answers ActionNotSupported. mainship only detects and reports.
+"""
+import base64, hashlib, hmac, re, socket, struct, threading, time, uuid
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from xml.etree import ElementTree as ET
+
+S12 = "http://www.w3.org/2003/05/soap-envelope"
+TDS = "http://www.onvif.org/ver10/device/wsdl"
+TR2 = "http://www.onvif.org/ver20/media/wsdl"
+TT = "http://www.onvif.org/ver10/schema"
+WSSE = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"
+WSU = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"
+WSD = "http://schemas.xmlsoap.org/ws/2005/04/discovery"
+WSA = "http://schemas.xmlsoap.org/ws/2004/08/addressing"
+MCAST = ("239.255.255.250", 3702)
+VERSION = "0.1"
+
+
+def _esc(s): return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def local_ip():
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(("10.255.255.255", 1)); ip = s.getsockname()[0]; s.close(); return ip
+    except OSError: return "127.0.0.1"
+
+
+def envelope(body, header=""):
+    return (f'<?xml version="1.0" encoding="UTF-8"?><s:Envelope xmlns:s="{S12}" xmlns:tds="{TDS}" xmlns:tr2="{TR2}" xmlns:tt="{TT}">'
+            f'<s:Header>{header}</s:Header><s:Body>{body}</s:Body></s:Envelope>')
+
+
+def fault(code, sub, text):
+    return envelope(f'<s:Fault><s:Code><s:Value>s:{code}</s:Value><s:Subcode><s:Value xmlns:ter="http://www.onvif.org/ver10/error">ter:{sub}</s:Value>'
+                    f'</s:Subcode></s:Code><s:Reason><s:Text xml:lang="en">{_esc(text)}</s:Text></s:Reason></s:Fault>')
+
+
+class SoapFault(Exception):
+    def __init__(self, sub, text): super().__init__(text); self.sub = sub
+
+
+def check_username_token(root, user, pw, max_age_s=300):
+    """WS-Security UsernameToken with PasswordDigest = Base64(SHA1(nonce + created + password))."""
+    tok = root.find(f".//{{{WSSE}}}UsernameToken")
+    if tok is None: return False
+    u = tok.findtext(f"{{{WSSE}}}Username"); p = tok.find(f"{{{WSSE}}}Password")
+    n = tok.findtext(f"{{{WSSE}}}Nonce") or ""; c = tok.findtext(f"{{{WSU}}}Created") or ""
+    if u != user or p is None: return False
+    if (p.get("Type") or "").endswith("#PasswordText"): return hmac.compare_digest(p.text or "", pw)
+    try:
+        created = datetime.fromisoformat(c.replace("Z", "+00:00"))
+        if abs((datetime.now(timezone.utc) - created).total_seconds()) > max_age_s: return False
+        want = base64.b64encode(hashlib.sha1(base64.b64decode(n) + c.encode() + pw.encode()).digest()).decode()
+    except Exception: return False
+    return hmac.compare_digest(want, (p.text or "").strip())
+
+
+class OnvifServices:
+    def __init__(self, cfg, cameras, rtsp_port, site_name=None):
+        self.cfg, self.cameras, self.rtsp_port = cfg, list(cameras), rtsp_port
+        self.user, self.pw = cfg.get("username"), cfg.get("password")
+        self.host = cfg.get("advertise_host") or local_ip()
+        self.site = site_name or "site"
+        self.uuid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"mainship-onvif:{self.site}"))
+        outer = self
+
+        class H(BaseHTTPRequestHandler):
+            def do_POST(self):
+                n = min(int(self.headers.get("Content-Length", 0) or 0), 262144)
+                code, body = outer.handle(self.path, self.rfile.read(n), self.headers.get("Host"))
+                b = body.encode("utf-8")
+                self.send_response(code); self.send_header("Content-Type", "application/soap+xml; charset=utf-8")
+                self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+            def log_message(self, *a): pass
+
+        self.http = ThreadingHTTPServer((cfg.get("bind", "0.0.0.0"), int(cfg.get("http_port", 8090))), H)
+        self.http.daemon_threads = True
+        self.http_port = self.http.server_address[1]
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+        self.disc = None
+        if cfg.get("discovery", True):
+            try: self.disc = self._discovery_socket(); threading.Thread(target=self._discovery, daemon=True).start()
+            except OSError: self.disc = None                    # no multicast here: the VMS can still add the address by hand
+
+    def xaddr(self, svc, host=None): return f"http://{host or f'{self.host}:{self.http_port}'}/onvif/{svc}"
+
+    def scopes(self):
+        return ["onvif://www.onvif.org/Profile/M", "onvif://www.onvif.org/type/analytics", f"onvif://www.onvif.org/name/mainship",
+                f"onvif://www.onvif.org/hardware/mainship", f"onvif://www.onvif.org/location/{re.sub(r'[^A-Za-z0-9._-]+', '_', self.site)}"]
+
+    # ---------- SOAP ----------
+    def handle(self, path, raw, host_header=None):
+        try: root = ET.fromstring(raw)
+        except ET.ParseError: return 400, fault("Sender", "WellFormed", "Not well-formed XML")
+        body = root.find(f"{{{S12}}}Body")
+        if body is None or len(body) == 0: return 400, fault("Sender", "WellFormed", "No SOAP 1.2 body")
+        op = body[0]; ns, name = op.tag[1:].split("}", 1) if op.tag.startswith("{") else ("", op.tag)
+        if not (ns == TDS and name == "GetSystemDateAndTime") and self.user and not check_username_token(root, self.user, self.pw or ""):
+            return 400, fault("Sender", "NotAuthorized", "Sender not authorized")
+        host = host_header if host_header and re.fullmatch(r"[A-Za-z0-9.\-:\[\]]+", host_header) else None
+        f = getattr(self, f"{'d' if ns == TDS else 'm' if ns == TR2 else 'x'}_{name}", None)
+        if f is None: return 400, fault("Receiver", "ActionNotSupported", f"{name} is not supported: mainship only detects and reports")
+        try: return 200, envelope(f(op, host))
+        except SoapFault as e: return 400, fault("Sender", e.sub, str(e))
+
+    def d_GetSystemDateAndTime(self, op, host):
+        t = datetime.now(timezone.utc)
+        return (f"<tds:GetSystemDateAndTimeResponse><tds:SystemDateAndTime><tt:DateTimeType>NTP</tt:DateTimeType>"
+                f"<tt:DaylightSavings>false</tt:DaylightSavings><tt:TimeZone><tt:TZ>UTC0</tt:TZ></tt:TimeZone><tt:UTCDateTime>"
+                f"<tt:Time><tt:Hour>{t.hour}</tt:Hour><tt:Minute>{t.minute}</tt:Minute><tt:Second>{t.second}</tt:Second></tt:Time>"
+                f"<tt:Date><tt:Year>{t.year}</tt:Year><tt:Month>{t.month}</tt:Month><tt:Day>{t.day}</tt:Day></tt:Date>"
+                f"</tt:UTCDateTime></tds:SystemDateAndTime></tds:GetSystemDateAndTimeResponse>")
+
+    def d_GetDeviceInformation(self, op, host):
+        return (f"<tds:GetDeviceInformationResponse><tds:Manufacturer>mainship (open source)</tds:Manufacturer><tds:Model>mainship</tds:Model>"
+                f"<tds:FirmwareVersion>{VERSION}</tds:FirmwareVersion><tds:SerialNumber>{self.uuid}</tds:SerialNumber>"
+                f"<tds:HardwareId>mainship</tds:HardwareId></tds:GetDeviceInformationResponse>")
+
+    def _dev_caps(self):
+        return ('<tds:Network IPFilter="false" ZeroConfiguration="false" IPVersion6="false" DynDNS="false"/>'
+                '<tds:Security UsernameToken="true" HttpDigest="false"/>'
+                '<tds:System DiscoveryResolve="false" DiscoveryBye="false" RemoteDiscovery="false" SystemBackup="false" SystemLogging="false"/>')
+
+    def _media_caps(self):
+        return ('<tr2:ProfileCapabilities MaximumNumberOfProfiles="%d" ConfigurationsSupported="Metadata"/>'
+                '<tr2:StreamingCapabilities RTSPStreaming="true" RTPMulticast="false" RTP_RTSP_TCP="true"/>' % len(self.cameras))
+
+    def d_GetServices(self, op, host):
+        inc = (op.findtext(f"{{{TDS}}}IncludeCapability") or "false").strip() == "true"
+        def svc(ns, path, caps, major, minor):
+            c = f"<tds:Capabilities>{caps}</tds:Capabilities>" if inc else ""
+            return (f"<tds:Service><tds:Namespace>{ns}</tds:Namespace><tds:XAddr>{self.xaddr(path, host)}</tds:XAddr>{c}"
+                    f"<tds:Version><tt:Major>{major}</tt:Major><tt:Minor>{minor}</tt:Minor></tds:Version></tds:Service>")
+        return ("<tds:GetServicesResponse>"
+                + svc(TDS, "device_service", f"<tds:Capabilities>{self._dev_caps()}</tds:Capabilities>", 2, 60)
+                + svc(TR2, "media2_service", f"<tr2:Capabilities>{self._media_caps()}</tr2:Capabilities>", 2, 60)
+                + "</tds:GetServicesResponse>")
+
+    def d_GetServiceCapabilities(self, op, host):
+        return f"<tds:GetServiceCapabilitiesResponse><tds:Capabilities>{self._dev_caps()}</tds:Capabilities></tds:GetServiceCapabilitiesResponse>"
+
+    def d_GetCapabilities(self, op, host):
+        return (f"<tds:GetCapabilitiesResponse><tds:Capabilities><tt:Device><tt:XAddr>{self.xaddr('device_service', host)}</tt:XAddr>"
+                "<tt:Network><tt:IPFilter>false</tt:IPFilter><tt:ZeroConfiguration>false</tt:ZeroConfiguration><tt:IPVersion6>false</tt:IPVersion6>"
+                "<tt:DynDNS>false</tt:DynDNS></tt:Network><tt:System><tt:DiscoveryResolve>false</tt:DiscoveryResolve><tt:DiscoveryBye>false</tt:DiscoveryBye>"
+                "<tt:RemoteDiscovery>false</tt:RemoteDiscovery><tt:SystemBackup>false</tt:SystemBackup><tt:SystemLogging>false</tt:SystemLogging>"
+                "<tt:FirmwareUpgrade>false</tt:FirmwareUpgrade><tt:SupportedVersions><tt:Major>2</tt:Major><tt:Minor>60</tt:Minor></tt:SupportedVersions>"
+                "</tt:System><tt:IO><tt:InputConnectors>0</tt:InputConnectors><tt:RelayOutputs>0</tt:RelayOutputs></tt:IO>"
+                "<tt:Security><tt:TLS1.1>false</tt:TLS1.1><tt:TLS1.2>false</tt:TLS1.2><tt:OnboardKeyGeneration>false</tt:OnboardKeyGeneration>"
+                "<tt:AccessPolicyConfig>false</tt:AccessPolicyConfig><tt:X.509Token>false</tt:X.509Token><tt:SAMLToken>false</tt:SAMLToken>"
+                "<tt:KerberosToken>false</tt:KerberosToken><tt:RELToken>false</tt:RELToken></tt:Security></tt:Device>"
+                "</tds:Capabilities></tds:GetCapabilitiesResponse>")
+
+    def d_GetScopes(self, op, host):
+        return "<tds:GetScopesResponse>" + "".join(
+            f"<tds:Scopes><tt:ScopeDef>Fixed</tt:ScopeDef><tt:ScopeItem>{_esc(s)}</tt:ScopeItem></tds:Scopes>" for s in self.scopes()) + "</tds:GetScopesResponse>"
+
+    def m_GetServiceCapabilities(self, op, host):
+        return f"<tr2:GetServiceCapabilitiesResponse><tr2:Capabilities>{self._media_caps()}</tr2:Capabilities></tr2:GetServiceCapabilitiesResponse>"
+
+    def _meta(self, cam):
+        return (f'<tt:Name>mainship {_esc(cam)} metadata</tt:Name><tt:UseCount>1</tt:UseCount><tt:Analytics>true</tt:Analytics>'
+                "<tt:Multicast><tt:Address><tt:Type>IPv4</tt:Type><tt:IPv4Address>0.0.0.0</tt:IPv4Address></tt:Address>"
+                "<tt:Port>0</tt:Port><tt:TTL>1</tt:TTL><tt:AutoStart>false</tt:AutoStart></tt:Multicast><tt:SessionTimeout>PT60S</tt:SessionTimeout>")
+
+    def _cam(self, token, prefix):
+        return token[len(prefix):] if token and token.startswith(prefix) and token[len(prefix):] in self.cameras else None
+
+    def m_GetProfiles(self, op, host):
+        want = op.findtext(f"{{{TR2}}}Token")
+        cams = [c for c in self.cameras if want is None or want == f"mainship_{c}"]
+        return "<tr2:GetProfilesResponse>" + "".join(
+            f'<tr2:Profiles token="mainship_{_esc(c)}" fixed="true"><tr2:Name>mainship {_esc(c)}</tr2:Name><tr2:Configurations>'
+            f'<tr2:Metadata token="meta_{_esc(c)}" GeoLocation="true">{self._meta(c)}</tr2:Metadata></tr2:Configurations></tr2:Profiles>'
+            for c in cams) + "</tr2:GetProfilesResponse>"
+
+    def m_GetMetadataConfigurations(self, op, host):
+        ct = op.findtext(f"{{{TR2}}}ConfigurationToken"); pt = op.findtext(f"{{{TR2}}}ProfileToken")
+        cams = [c for c in self.cameras if (ct is None or ct == f"meta_{c}") and (pt is None or pt == f"mainship_{c}")]
+        return "<tr2:GetMetadataConfigurationsResponse>" + "".join(
+            f'<tr2:Configurations token="meta_{_esc(c)}" GeoLocation="true">{self._meta(c)}</tr2:Configurations>' for c in cams) + \
+            "</tr2:GetMetadataConfigurationsResponse>"
+
+    def m_GetStreamUri(self, op, host):
+        cam = self._cam(op.findtext(f"{{{TR2}}}ProfileToken"), "mainship_")
+        if cam is None: raise SoapFault("NoProfile", "No such profile")
+        h = host.rsplit(":", 1)[0] if host and not host.startswith("[") else self.host   # the address the VMS used to reach us
+        uri = f"rtsp://{h}:{self.rtsp_port}/mainship/{cam}"
+        return f"<tr2:GetStreamUriResponse><tr2:Uri>{_esc(uri)}</tr2:Uri></tr2:GetStreamUriResponse>"
+
+    # ---------- WS-Discovery ----------
+    def _discovery_socket(self):
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("", int(self.cfg.get("discovery_port", MCAST[1]))))
+        s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, struct.pack("4sl", socket.inet_aton(MCAST[0]), socket.INADDR_ANY))
+        return s
+
+    def probe_match(self, raw):
+        """ProbeMatches for a Probe that asks for nothing, for NetworkVideoTransmitter or for an ONVIF Device; else None."""
+        try: root = ET.fromstring(raw)
+        except ET.ParseError: return None
+        pr = root.find(f".//{{{WSD}}}Probe")
+        if pr is None: return None
+        types = (pr.findtext(f"{{{WSD}}}Types") or "").split()
+        if types and not any(t.split(":")[-1] in ("NetworkVideoTransmitter", "Device") for t in types): return None
+        mid = root.findtext(f".//{{{WSA}}}MessageID") or ""
+        return (f'<?xml version="1.0" encoding="UTF-8"?><s:Envelope xmlns:s="{S12}" xmlns:a="{WSA}" xmlns:d="{WSD}" '
+                f'xmlns:dn="http://www.onvif.org/ver10/network/wsdl" xmlns:tds="{TDS}"><s:Header>'
+                f"<a:MessageID>uuid:{uuid.uuid4()}</a:MessageID><a:RelatesTo>{_esc(mid)}</a:RelatesTo>"
+                "<a:To>http://schemas.xmlsoap.org/ws/2004/08/addressing/role/anonymous</a:To>"
+                "<a:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/ProbeMatches</a:Action>"
+                f'<d:AppSequence InstanceId="{int(time.time())}" MessageNumber="1"/></s:Header><s:Body><d:ProbeMatches><d:ProbeMatch>'
+                f"<a:EndpointReference><a:Address>urn:uuid:{self.uuid}</a:Address></a:EndpointReference>"
+                "<d:Types>dn:NetworkVideoTransmitter tds:Device</d:Types>"
+                f"<d:Scopes>{' '.join(_esc(s) for s in self.scopes())}</d:Scopes>"
+                f"<d:XAddrs>{self.xaddr('device_service')}</d:XAddrs><d:MetadataVersion>1</d:MetadataVersion>"
+                "</d:ProbeMatch></d:ProbeMatches></s:Body></s:Envelope>")
+
+    def _discovery(self):
+        while True:
+            try: raw, addr = self.disc.recvfrom(65536)
+            except OSError: return
+            m = self.probe_match(raw)
+            if m:
+                try: self.disc.sendto(m.encode(), addr)
+                except OSError: pass
+
+    def close(self):
+        self.http.shutdown(); self.http.server_close()
+        if self.disc: self.disc.close()

@@ -227,7 +227,7 @@ def _rtsp(sock, method, url, cseq, extra=""):
 
 
 def test_onvif_rtsp_session_with_digest_login():
-    sink = OnvifSink(dict(port=0, username="vms", password="pw-123", bind="127.0.0.1"), cameras=["north", "east"]); sink.start()
+    sink = OnvifSink(dict(port=0, username="vms", password="pw-123", bind="127.0.0.1", services=False), cameras=["north", "east"]); sink.start()
     url = f"rtsp://127.0.0.1:{sink.port}/mainship/north"
     c = socket.create_connection(("127.0.0.1", sink.port), timeout=5)
     line, h, _, _ = _rtsp(c, "DESCRIBE", url, 1)
@@ -262,7 +262,7 @@ def test_onvif_rtsp_session_with_digest_login():
 
 
 def test_outputs_feed_onvif_every_cycle():
-    out = Outputs([dict(kind="onvif", port=0, bind="127.0.0.1")], SITE, cameras=["north"])
+    out = Outputs([dict(kind="onvif", port=0, bind="127.0.0.1", services=False)], SITE, cameras=["north"])
     s = out.sinks[0][0]; got = []; s.send = lambda recs: got.append(recs)
     for w in (1.0, 1.1, 1.2): out.publish(state(target()), wall=w)                  # no rate limit for video metadata
     out.publish(state(), wall=1.3)                                                     # and empty frames too
@@ -271,3 +271,59 @@ def test_outputs_feed_onvif_every_cycle():
         time.sleep(0.05)
     assert [len(g) for g in got] == [1, 1, 1, 0]
     out.close()
+
+# ---------- ONVIF device / Media2 services ----------
+import base64, os, urllib.request                                      # noqa: E402
+from datetime import datetime, timezone                                 # noqa: E402
+from mainship.onvif_services import S12, TDS, TR2, WSSE, WSU          # noqa: E402
+
+
+def soap(url, op_xml, user="vms", pw="pw-123456"):
+    sec = ""
+    if user:
+        n = os.urandom(16); c = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        dg = base64.b64encode(hashlib.sha1(n + c.encode() + pw.encode()).digest()).decode()
+        sec = (f'<wsse:Security xmlns:wsse="{WSSE}" xmlns:wsu="{WSU}"><wsse:UsernameToken><wsse:Username>{user}</wsse:Username>'
+               f'<wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordDigest">{dg}</wsse:Password>'
+               f'<wsse:Nonce>{base64.b64encode(n).decode()}</wsse:Nonce><wsu:Created>{c}</wsu:Created></wsse:UsernameToken></wsse:Security>')
+    body = f'<s:Envelope xmlns:s="{S12}" xmlns:tds="{TDS}" xmlns:tr2="{TR2}"><s:Header>{sec}</s:Header><s:Body>{op_xml}</s:Body></s:Envelope>'
+    req = urllib.request.Request(url, body.encode(), {"Content-Type": "application/soap+xml"})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r: return r.status, ET.fromstring(r.read())
+    except urllib.error.HTTPError as e: return e.code, ET.fromstring(e.read())
+
+
+def test_onvif_device_and_media2_services():
+    sink = OnvifSink(dict(port=0, http_port=0, bind="127.0.0.1", advertise_host="127.0.0.1", discovery=False,
+                          username="vms", password="pw-123456"), cameras=["north", "east"], site_name="Test site")
+    dev, med = sink.services.xaddr("device_service"), sink.services.xaddr("media2_service")
+    TDSn, TR2n, TTn = "{%s}" % TDS, "{%s}" % TR2, TT
+    code, r = soap(dev, "<tds:GetSystemDateAndTime/>", user=None); assert code == 200        # allowed without login
+    code, r = soap(dev, "<tds:GetDeviceInformation/>", user=None); assert code == 400 and "NotAuthorized" in ET.tostring(r).decode()
+    code, r = soap(dev, "<tds:GetDeviceInformation/>", pw="wrong"); assert code == 400
+    code, r = soap(dev, "<tds:GetDeviceInformation/>"); assert code == 200 and r.find(f".//{TDSn}Model").text == "mainship"
+    code, r = soap(dev, "<tds:GetServices><tds:IncludeCapability>false</tds:IncludeCapability></tds:GetServices>")
+    assert [s.findtext(f"{TDSn}Namespace") for s in r.iter(f"{TDSn}Service")] == [TDS, TR2]
+    code, r = soap(dev, "<tds:GetScopes/>"); assert "onvif://www.onvif.org/Profile/M" in [x.text for x in r.iter(f"{TTn}ScopeItem")]
+    code, r = soap(med, "<tr2:GetProfiles><tr2:Type>All</tr2:Type></tr2:GetProfiles>")
+    assert [p.get("token") for p in r.iter(f"{TR2n}Profiles")] == ["mainship_north", "mainship_east"]
+    code, r = soap(med, "<tr2:GetStreamUri><tr2:Protocol>RtspUnicast</tr2:Protocol><tr2:ProfileToken>mainship_east</tr2:ProfileToken></tr2:GetStreamUri>")
+    assert r.find(f".//{TR2n}Uri").text == f"rtsp://127.0.0.1:{sink.port}/mainship/east"
+    code, r = soap(med, "<tr2:GetStreamUri><tr2:Protocol>RtspUnicast</tr2:Protocol><tr2:ProfileToken>x</tr2:ProfileToken></tr2:GetStreamUri>")
+    assert code == 400 and "NoProfile" in ET.tostring(r).decode()
+    code, r = soap(dev, '<tds:SetSystemFactoryDefault><tds:FactoryDefault>Hard</tds:FactoryDefault></tds:SetSystemFactoryDefault>')
+    assert code == 400 and "ActionNotSupported" in ET.tostring(r).decode()               # nothing can be changed
+    sink.close()
+
+
+def test_ws_discovery_probe_match():
+    from mainship.onvif_services import OnvifServices
+    s = OnvifServices(dict(http_port=0, bind="127.0.0.1", advertise_host="10.0.0.9", discovery=False), ["north"], 8554, "Test site")
+    probe = lambda types: (f'<s:Envelope xmlns:s="{S12}" xmlns:a="http://schemas.xmlsoap.org/ws/2004/08/addressing" '
+                           f'xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery" xmlns:dn="http://www.onvif.org/ver10/network/wsdl">'
+                           f'<s:Header><a:MessageID>uuid:abc</a:MessageID></s:Header><s:Body><d:Probe>{types}</d:Probe></s:Body></s:Envelope>').encode()
+    m = s.probe_match(probe("<d:Types>dn:NetworkVideoTransmitter</d:Types>"))
+    assert m and "<a:RelatesTo>uuid:abc</a:RelatesTo>" in m and f"http://10.0.0.9:{s.http_port}/onvif/device_service" in m
+    assert "Profile/M" in m and s.probe_match(probe("")) is not None
+    assert s.probe_match(probe("<d:Types>dn:Printer</d:Types>")) is None and s.probe_match(b"junk") is None
+    s.close()
