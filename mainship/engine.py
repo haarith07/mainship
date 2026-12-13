@@ -130,7 +130,7 @@ class Engine:
                         for cam, c in zip(self.cams, cfg["cameras"])]
         self.fuser = Fuser(self.cams); self.alerts = AlertManager(self.store)
         self.state = {}; self.lock = threading.Lock(); self.stop = False; self.analyses = {}; self.air = []; self.rids = []
-        self.outputs = Outputs(cfg.get("outputs"), self.geo)     # MQTT, webhook, CoT/TAK, JSON lines (mainship/outputs.py)
+        self.outputs = Outputs(cfg.get("outputs"), self.geo, site_name=self.site.get("name"))   # MQTT, webhook, CoT/TAK, VMS, SAPIENT (mainship/outputs.py)
 
     def apply_calibration(self, cid, params, by="operator"):
         cam = next(c for c in self.cams if c.id == cid)
@@ -182,6 +182,14 @@ class Engine:
                     w = next(w for w in self.workers if w.cam.id == k[0]); d = w.snapshot.get(k[1])
                     if d: az, el = ray_angles(w.cam.pixel_to_ray(d[1].x, d[1].y)); rays.append(dict(cam=k[0], pos=list(w.cam.pos[:2]), az=round(az, 1), el=round(el, 1)))
                 item["rays"] = rays
+            boxes = []                                   # where the object is in each camera's picture, 0-1 of the frame
+            for k in T.current:
+                w = next((w for w in self.workers if w.cam.id == k[0]), None); d = w.snapshot.get(k[1]) if w else None
+                if d:
+                    W, H = float(w.cam.width), float(w.cam.height); x0, y0, x1, y1 = d[1].xyxy()
+                    boxes.append(dict(camera=k[0], left=round(max(0.0, x0 / W), 4), top=round(max(0.0, y0 / H), 4),
+                                      right=round(min(1.0, x1 / W), 4), bottom=round(min(1.0, y1 / H), 4), confidence=round(float(d[1].conf), 3)))
+            item["boxes"] = boxes
             item["aircraft"] = getattr(T, "aircraft", None); item["remote_id"] = getattr(T, "remote_id", None); item["rid_state"] = getattr(T, "rid_state", None)
             aid = self.alerts.by_target.get(T.id)
             if aid and self.alerts.alerts[aid]["target"] != T.id: continue     # an older piece of a re-linked object

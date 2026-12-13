@@ -53,9 +53,11 @@ cameras ─► detector ─► tracker ─► behaviour ─┘                  
 ## Connect it to other systems
 
 Every object becomes one JSON detection record ([schema](docs/detection.schema.json)), sent to whatever the site already
-runs: **MQTT**, a **webhook**, a **JSON lines** file, or **Cursor-on-Target** so drones show on **TAK** maps. Other software
+runs: **MQTT**, a **webhook**, a **JSON lines** file, **Cursor-on-Target** so drones show on **TAK** maps,
+**Milestone XProtect** analytics events (an alarm on the right camera, box drawn on the video), or **SAPIENT**
+(BSI Flex 335 v2.0, the UK MOD standard behind NATO's counter-drone interface) as a detect-only sensor node. Other software
 can also read `GET /api/detections` or `WS /ws/detections` with a key. Setup and examples: [docs/INTEGRATION.md](docs/INTEGRATION.md).
-ONVIF Profile M (video management systems) and SAPIENT (UK MOD / NATO) are next.
+ONVIF Profile M is next.
 
 ## Quick start (no trained model needed)
 
@@ -64,7 +66,7 @@ pip install -r requirements.txt
 python tools/make_test_site.py --out data/demo     # 3 synthetic cameras, ~2 min to render
 python -m mainship run data/demo/site.yaml          # open http://localhost:8000
 python tools/evaluate_site.py data/demo             # score against ground truth
-pip install pytest httpx2 && pytest -q             # ~50 tests, under a minute
+pip install pytest httpx2 && pytest -q             # ~75 tests, under a minute
 ```
 
 The demo site: a Shahed-type drone inbound at 180 km/h (no Remote ID), a recon quad hovering 500 m out (broadcasting Remote ID),

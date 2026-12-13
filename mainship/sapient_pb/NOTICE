@@ -1,0 +1,4 @@
+The .proto files in proto/ are from https://github.com/dstl/SAPIENT-Proto-Files (bsi_flex_335_v2_0 and proto_options.proto),
+Crown owned copyright, licensed under the Apache License, Version 2.0 (see LICENCE.txt). The *_pb2.py files were generated
+from them with protoc; the only change is that imports point at this package and the protobuf runtime-version check is removed.
+BSI Flex 335 itself is published by the British Standards Institution, which keeps its copyright.

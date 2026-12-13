@@ -6,6 +6,9 @@ Every output is built from the same record (schema `mainship.detection/1`, see d
     kind: webhook   HTTP POST a JSON list of records
     kind: mqtt      publish each record to <topic>/detections/<target id> (needs `pip install paho-mqtt`)
     kind: cot       Cursor-on-Target XML over UDP, so drones show on TAK maps (needs the site's lat/lon)
+    kind: milestone Milestone XProtect analytics event (XML over HTTP to the Event Server, port 9090) when an alert opens,
+                    tied to the XProtect camera that saw it, with the box drawn on the video
+    kind: sapient   SAPIENT / BSI Flex 335 v2.0 detection reports to a fusion node or C2 system (mainship/sapient.py)
 
 The same records are on the console server at GET /api/detections and WS /ws/detections.
 
@@ -16,7 +19,7 @@ when its alert opens, changes status or gets an operator's decision.
 mainship only detects and reports. A record says what the cameras saw; it is not a decision about what the object is
 for, and the CoT affiliation is always 'unknown' ('u'), never hostile.
 """
-import json, queue, re, socket, threading, time, urllib.request
+import http.client, json, queue, re, socket, threading, time, urllib.request
 from datetime import datetime, timezone
 from xml.sax.saxutils import quoteattr
 
@@ -44,7 +47,7 @@ def records(state, geo=None, wall=None):
         r = dict(schema=SCHEMA, site=(state.get("site") or {}).get("name"), time=ts, t=state.get("t"), target_id=x["id"],
                  type=v.get("type"), label=x.get("label"), type_confidence=round(float(v.get("type_conf") or 0), 3),
                  confirmed=bool(v.get("confirmed")), cameras=list(x.get("cameras", [])), position=None, velocity=None,
-                 bearings=None, alert=None, known_aircraft=v.get("known_aircraft"), remote_id=None)
+                 bearings=None, boxes=list(x.get("boxes") or []), alert=None, known_aircraft=v.get("known_aircraft"), remote_id=None)
         k = x.get("kin")
         if k:
             px, py, pz = (float(c) for c in k["pos"])
@@ -165,27 +168,92 @@ class CotSink(Sink):
         except Exception: pass
 
 
-KINDS = dict(jsonl=JsonlSink, webhook=WebhookSink, mqtt=MqttSink, cot=CotSink)
+def milestone_xml(r, source, message="mainship drone alert", camera=None):
+    """One Milestone XProtect AnalyticsEvent (urn:milestone-systems, element order as in Milestone's AnalyticsEvent.xsd).
+    `source` = how XProtect knows the camera: its address ("10.0.0.5", "10.0.0.5:8080,1" for channel 2) or {"guid": ...}."""
+    a = r.get("alert") or {}
+    if isinstance(source, dict) and source.get("guid"): src = f"<FQID><ObjectId>{_esc(str(source['guid']))}</ObjectId></FQID>"
+    else: src = f"<Name>{_esc(str(source))}</Name>"
+    objs = ""
+    for b in r.get("boxes") or []:
+        if camera is not None and b["camera"] != camera: continue
+        objs += (f"<Object><Name>{_esc(r.get('label') or 'object')}</Name><Type>{_esc(r.get('type') or 'unknown')}</Type>"
+                 f"<Confidence>{float(b.get('confidence', r.get('type_confidence') or 0))}</Confidence>"
+                 f"<Value>{_esc('target ' + str(r['target_id']))}</Value><AlarmTrigger>true</AlarmTrigger>"
+                 f"<BoundingBox><Top>{b['top']}</Top><Left>{b['left']}</Left><Bottom>{b['bottom']}</Bottom><Right>{b['right']}</Right></BoundingBox></Object>")
+    p = r.get("position") or {}
+    where = f" at {p['lat']}, {p['lon']}, {p.get('alt_m')} m" if "lat" in p else ""
+    desc = (f"{r.get('label') or 'object'} (confidence {r.get('type_confidence')}), seen by {', '.join(r.get('cameras', []))}{where}. "
+            "mainship detects and reports only; an operator decides what it is.")
+    return ('<?xml version="1.0" encoding="utf-8"?>'
+            '<AnalyticsEvent xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="urn:milestone-systems">'
+            f'<EventHeader><ID>00000000-0000-0000-0000-000000000000</ID><Timestamp>{r["time"]}</Timestamp><Type>mainship</Type>'
+            f'<Message>{_esc(message)}</Message><CustomTag>{_esc("alert " + str(a.get("id", "")) + " target " + str(r["target_id"]))}</CustomTag>'
+            f'<Source>{src}</Source></EventHeader>'
+            f'<Description>{_esc(desc)}</Description><Location>{_esc(str(r.get("site") or ""))}</Location>'
+            + (f"<ObjectList>{objs}</ObjectList>" if objs else "") +
+            '<Vendor><Name>mainship</Name></Vendor></AnalyticsEvent>')
+
+
+class MilestoneSink(Sink):
+    """Milestone XProtect: one analytics event per camera when an alert opens, so XProtect can raise an alarm on that camera.
+    `cameras` maps mainship camera ids to XProtect cameras. Port 9090 must be enabled in the Management Client
+    (Tools > Options > Analytics Events) and should only accept mainship's address: it has no login."""
+    def __init__(self, cfg, conn=None):
+        super().__init__(cfg)
+        self.host, self.port = cfg.get("host", "localhost"), int(cfg.get("port", 9090))
+        self.conn = conn or (lambda: http.client.HTTPConnection(self.host, self.port, timeout=float(cfg.get("timeout_s", 5))))
+        self.done = set(); self.stats["events"] = 0
+    def send(self, recs):
+        cams = self.cfg.get("cameras") or {}
+        for r in recs:
+            a = r.get("alert") or {}
+            if a.get("status") != "open" or a.get("decision") == "dismiss": continue
+            for cam in r.get("cameras", []):
+                key = (a["id"], cam)
+                if key in self.done: continue
+                src = cams.get(cam, self.cfg.get("source"))
+                if src is None:
+                    self.stats["last_error"] = f"camera {cam} is not in the milestone output's `cameras` map"; self.done.add(key); continue
+                body = milestone_xml(r, src, self.cfg.get("message", "mainship drone alert"), cam).encode("utf-8")
+                c = self.conn()
+                try:
+                    c.request("POST", "/", body, {"Content-Type": "text/xml", "Content-Length": str(len(body))})
+                    resp = c.getresponse(); text = resp.read().decode("utf-8", "replace").strip()
+                finally: c.close()
+                if resp.status != 200: raise RuntimeError(f"XProtect answered {resp.status}: {text[:150]}")
+                if text: self.stats["last_error"] = f"XProtect: {text[:150]}"      # e.g. "Warning: Device not known"
+                self.done.add(key); self.stats["events"] += 1
+        if len(self.done) > 20000: self.done.clear()
+
+
+def _sapient(cfg, **kw):
+    from .sapient import SapientSink
+    return SapientSink(cfg, **kw)
+
+
+KINDS = dict(jsonl=JsonlSink, webhook=WebhookSink, mqtt=MqttSink, cot=CotSink, milestone=MilestoneSink, sapient=_sapient)
 
 
 def check_cfg(o):
     """Problems with one `outputs:` entry, as a list of strings (empty = fine)."""
     k = o.get("kind")
     if k not in KINDS: return [f"unknown output kind {k!r} (use one of {', '.join(KINDS)})"]
-    need = dict(jsonl=["path"], webhook=["url"]).get(k, [])
+    need = dict(jsonl=["path"], webhook=["url"], milestone=["host"], sapient=["host", "port"]).get(k, [])
     return [f"{k} output needs `{n}`" for n in need if not o.get(n)]
 
 
 class Outputs:
     """All of a site's outputs. publish(state) once per engine cycle; it decides which records are due."""
-    def __init__(self, cfgs, geo=None, sinks=None):
+    def __init__(self, cfgs, geo=None, sinks=None, site_name=None):
         self.geo = geo; self.sinks = sinks if sinks is not None else []
         for c in cfgs or []:
             bad = check_cfg(c)
             if bad: raise ValueError("; ".join(bad))
-            s = KINDS[c["kind"]](c)
+            s = _sapient(c, geo=geo, site_name=site_name) if c["kind"] == "sapient" else KINDS[c["kind"]](c)
+            s.kind = c["kind"]
             # TAK maps get only objects judged to be drones (or with an alert); the data outputs get every tracked object
-            s.only_confirmed = bool(c.get("only_confirmed", c["kind"] == "cot"))
+            s.only_confirmed = bool(c.get("only_confirmed", c["kind"] in ("cot", "sapient")))
             self.sinks.append((s, float(c.get("interval_s", DEFAULT_INTERVAL_S))))
         for s, _ in self.sinks:
             if not s.is_alive(): s.start()
@@ -206,6 +274,6 @@ class Outputs:
         if len(self.last) > 10000: self.last = {k: v for k, v in self.last.items() if wall - v[0] < 600}
         return recs
     def status(self):
-        return [dict(kind=next(k for k, c in KINDS.items() if isinstance(s, c)), **s.stats) for s, _ in self.sinks]
+        return [dict(kind=getattr(s, "kind", type(s).__name__.replace("Sink", "").lower()), **s.stats) for s, _ in self.sinks]
     def close(self):
         for s, _ in self.sinks: s.stop = True; s.close()

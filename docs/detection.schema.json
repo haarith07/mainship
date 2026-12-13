@@ -38,6 +38,13 @@
       "description": "present when only one camera sees it: direction only, no range",
       "items": {"type": "object", "properties": {"camera": {"type": "string"}, "azimuth_deg": {"type": "number"}, "elevation_deg": {"type": "number"}}}
     },
+    "boxes": {
+      "type": "array",
+      "description": "where the object is in each camera's picture, as fractions of the frame (0 = left/top, 1 = right/bottom), for video overlays",
+      "items": {"type": "object", "required": ["camera", "left", "top", "right", "bottom"],
+                "properties": {"camera": {"type": "string"}, "left": {"type": "number"}, "top": {"type": "number"},
+                               "right": {"type": "number"}, "bottom": {"type": "number"}, "confidence": {"type": "number"}}}
+    },
     "alert": {
       "type": ["object", "null"],
       "properties": {

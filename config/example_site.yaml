@@ -41,6 +41,13 @@ outputs:                # send detections to other systems (docs/INTEGRATION.md)
   #   url: https://example.org/mainship-in
   # - kind: jsonl       # append one record per line to a file
   #   path: detections.jsonl
+  # - kind: milestone   # Milestone XProtect analytics event per camera when an alert opens (enable port 9090, allow only this machine)
+  #   host: 192.168.1.2
+  #   message: mainship drone alert
+  #   cameras: {north_mast: 192.168.1.20}
+  # - kind: sapient     # SAPIENT / BSI Flex 335 v2.0 sensor node: registration, heartbeats, detection reports (pip install protobuf)
+  #   host: 192.168.1.50
+  #   port: 5020
 # outputs_key: CHANGE-ME-long-random-string   # lets other systems read GET /api/detections and WS /ws/detections without a login
 cameras:
   # Position in metres from the site centre (x = east, y = north, z = height above ground).

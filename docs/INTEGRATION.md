@@ -8,6 +8,8 @@ cameras ─► mainship ─► detection record (mainship.detection/1) ─┬─
                                                                   ├─► webhook (HTTP POST)
                                                                   ├─► MQTT
                                                                   ├─► Cursor-on-Target (TAK maps)
+                                                                  ├─► Milestone XProtect analytics events (VMS alarms)
+                                                                  ├─► SAPIENT / BSI Flex 335 v2.0 (counter-drone C2)
                                                                   └─► GET /api/detections, WS /ws/detections
 ```
 
@@ -23,11 +25,13 @@ Schema: [`detection.schema.json`](detection.schema.json). Example (two cameras, 
  "cameras": ["north_mast", "east_mast"],
  "position": {"x_m": 300.0, "y_m": 400.0, "z_m": 80.0, "dist_m": 500, "lat": 42.0636, "lon": 24.9036, "alt_m": 240.0},
  "velocity": {"east_ms": 3.0, "north_ms": 4.0, "up_ms": 0.0, "speed_kmh": 18, "heading_deg": 37},
- "bearings": null, "alert": {"id": 3, "status": "open", "decision": null},
+ "bearings": null, "boxes": [{"camera": "north_mast", "left": 0.41, "top": 0.3, "right": 0.43, "bottom": 0.315, "confidence": 0.94}],
+ "alert": {"id": 3, "status": "open", "decision": null},
  "known_aircraft": null, "remote_id": null}
 ```
 
 - **position** needs two or more calibrated cameras. With one camera you get **bearings** (direction only) instead.
+- **boxes** say where the object is in each camera's picture, as fractions of the frame, for drawing on video.
 - **lat / lon / alt_m** need `site: lat, lon, alt` in the site file.
 - Rejected objects (birds, the classifier's "not a drone") are not sent. Known aircraft are sent with `known_aircraft` set.
 - An object is sent at most every `interval_s` seconds (default 1), and at once when its alert opens, changes status or
@@ -43,9 +47,11 @@ Add an `outputs:` list to the site file. Any number, any mix. `python -m mainshi
 | `webhook` | `url`, `headers`, `timeout_s` | HTTP POST, a JSON list of the records due |
 | `mqtt` | `host`, `port`, `topic`, `username`, `password`, `tls`, `qos` | `<topic>/detections/<target id>`; when it has an alert also `<topic>/alerts/<alert id>` (retained) |
 | `cot` | `host` (default `239.2.3.1`), `port` (default `6969`), `stale_s`, `ttl` | Cursor-on-Target XML over UDP, for objects with a GPS position |
+| `milestone` | `host`, `port` (default `9090`), `cameras`, `message`, `source` | a Milestone XProtect analytics event per camera when an alert opens |
+| `sapient` | `host`, `port`, `node_id`, `status_interval_s`, `name` | SAPIENT (BSI Flex 335 v2.0) registration, heartbeats and detection reports over TCP |
 
 Every output also takes `interval_s`, `queue` (default 1000) and `only_confirmed` (send only objects judged to be drones,
-or with an alert; default `true` for `cot`, `false` for the rest). Sending never slows detection: each output has its own
+or with an alert; default `true` for `cot` and `sapient`, `false` for the rest). Sending never slows detection: each output has its own
 thread and queue; if an output is down its queue fills and the oldest records are dropped and counted. The console's
 `/api/state` and `/api/detections` show each output's `sent`, `dropped`, `errors` and `last_error`.
 
@@ -76,14 +82,62 @@ unknown-affiliation UAS (`a-u-A-M-H-Q` rotary, `a-u-A-M-F-Q` fixed-wing, `a-u-A`
 `mainship-<site>-<target id>`; tracks go stale after `stale_s` (10 s) without an update. For a TAK server, point
 `host`/`port` at its UDP CoT input.
 
-### Video management systems (Milestone, Genetec)
+### Milestone XProtect
 
-Today: use the webhook or MQTT output with the VMS's generic event or rule integration, so a mainship alert can raise a
-VMS alarm and bookmark the camera. Planned: ONVIF Profile M metadata, so detections draw on the video natively.
+`kind: milestone` sends an XProtect **analytics event** when a mainship alert opens: one per camera that sees the object,
+tied to that XProtect camera, with the object's box so XProtect draws it on the video. It is not sent again for the same
+alert, and not at all once an operator dismisses it.
+
+```yaml
+outputs:
+  - kind: milestone
+    host: 10.0.0.2                 # the XProtect Event Server
+    message: mainship drone alert  # must match an Analytics Event defined in the Management Client
+    cameras:                       # mainship camera id -> the XProtect camera
+      north_mast: 192.168.1.20     # its address as XProtect knows it ("ip:port,channel" for channel 2+ of an encoder)
+      east_mast: {guid: 068680AB-5350-4AC7-A47E-652300B16252}   # or its XProtect camera GUID
+```
+
+In the XProtect Management Client: turn on **Tools > Options > Analytics Events**, allow **only mainship's address**
+(the port has no login, so anyone who can reach it could send events), then add an Analytics Event named like `message`
+and an alarm definition that uses it. XProtect answers `Warning: Device not known` / `Event message not known` when a
+camera or message does not match; mainship shows that as the output's `last_error`. The XML follows Milestone's
+published `AnalyticsEvent.xsd` (tested in `tests/test_vms_sapient.py`).
+
+### SAPIENT (BSI Flex 335 v2.0)
+
+`kind: sapient` makes mainship a SAPIENT sensor node. It connects to a fusion node (or Dstl's SAPIENT middleware) over
+TCP, each message a 4-byte little-endian length followed by a protobuf `SapientMessage`, and sends:
+
+- **Registration** once per connection: a fixed EO camera node, detect only, classes `Air Vehicle` >
+  `UAV Rotary Wing` / `UAV Fixed Wing`, lat/lon (WGS84) or range-bearing (true north) locations, ENU velocity in m/s.
+- **StatusReport** every `status_interval_s` (default 5 s) with the site location; `SYSTEM_GOODBYE` on shutdown.
+- **DetectionReport** per record: lat/lon/alt when two or more cameras fix the object, otherwise azimuth/elevation from
+  the camera (one bearing, no range); confidence; a classification only for objects judged to be drones or with an
+  alert; velocity; the Remote ID serial as `id` when one is matched. The same object keeps the same `object_id`.
+- **TaskAck: rejected** for any task. mainship takes no tasks: it detects and reports, nothing else.
+
+```yaml
+outputs:
+  - kind: sapient
+    host: 10.0.0.20
+    port: 5020
+    # node_id: 6f582b41-6c88-481c-bb0f-6021a1739f57   # default: a UUID made from the site name (same every run)
+```
+
+The message classes are generated from Dstl's published proto files (`mainship/sapient_pb`, Apache 2.0) and need
+`pip install protobuf`. Every message mainship builds is checked against the mandatory, ULID and UUID marks in those
+files (`mainship.sapient.validate`), the first checks Dstl's test harness makes. It has not yet been run against the
+harness itself or a real fusion node.
+
+### Genetec and other VMSs
+
+Use the webhook or MQTT output with the VMS's generic event or rule integration, so a mainship alert can raise a VMS
+alarm and bookmark the camera.
 
 ### Planned
 
-- **ONVIF Profile M** metadata stream (VMS overlays and search).
-- **SAPIENT** (BSI Flex 335 v2) detection reports, for UK MOD and NATO counter-drone networks, checked with Dstl's test harness.
+- **ONVIF Profile M** metadata stream (overlays and search in any Profile M VMS).
+- A run against **Dstl's SAPIENT test harness** and middleware, and an XProtect test system.
 
-Both will be built from the same record, so anything that reads the record now keeps working.
+All are built from the same record, so anything that reads the record now keeps working.
