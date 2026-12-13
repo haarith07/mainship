@@ -12,7 +12,7 @@ header{height:52px;display:flex;align-items:center;gap:14px;padding:0 16px;borde
 .chip{font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;padding:3px 8px;border:1px solid currentColor;border-radius:2px;white-space:nowrap}
 .live{color:var(--green)}.off{color:var(--red)}
 #site{font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.feeds{font-family:var(--mono);font-size:10.5px;color:var(--mute);white-space:nowrap}.feeds i{font-style:normal}.feeds .on{color:var(--green)}.feeds .off{color:var(--mute)}
+.feeds{font-family:var(--mono);font-size:10.5px;color:var(--mute);white-space:nowrap}.feeds i{font-style:normal}.feeds .on{color:var(--green)}.feeds .off{color:var(--mute)}.feeds .bad{color:var(--red)}
 .hl{color:var(--mute);font-size:13px;text-decoration:none;white-space:nowrap}.hl:hover{color:var(--ink)}
 .who{font-size:13px;color:var(--mute);white-space:nowrap}.who button{background:none;border:1px solid var(--line);color:var(--mute);font:inherit;font-size:12px;padding:3px 8px;margin-left:6px;cursor:pointer;border-radius:2px}
 .rid{font-size:13px;margin-top:8px}.rid b{font-weight:500}.rid.silent b{color:var(--red)}.rid.bc b{color:var(--green)}
@@ -137,7 +137,12 @@ function cards(){
   $('cards').innerHTML=h||'<div class="empty">Sky clear.</div>';
   $('nA').textContent=S.counts.alerts;$('nK').textContent=S.counts.known||0;
   const F=S.feeds||{},fd=F.flight_data,ri=F.remote_id;
-  $('feeds').innerHTML=`<i class="${fd&&!fd.error?'on':'off'}">ADS-B ${fd?(fd.error?'error':fd.aircraft+' aircraft'):'off'}</i> · <i class="${ri&&(ri.receiving||ri.kind==='replay')?'on':'off'}">REMOTE ID ${ri?(ri.receiving||ri.kind==='replay'?ri.drones+' drone'+(ri.drones===1?'':'s'):'no data'):'off'}</i>`;$('nT').textContent=S.counts.tracking;$('nR').textContent=S.counts.rejected;
+  const OUT={mqtt:'MQTT',webhook:'WEBHOOK',jsonl:'LOG',cot:'TAK',milestone:'XPROTECT',onvif:'ONVIF',sapient:'SAPIENT'};
+  const outs=(S.outputs||[]).map(o=>{const down=o.connected===false||(o.last_error&&o.errors>0)||o.registered===false;
+    const extra=o.kind==='onvif'?' '+(o.clients||0)+' viewing':o.kind==='sapient'?(o.connected?(o.registered?' linked':' connecting'):' down'):'';
+    const tip=(o.last_error||'ok')+' · sent '+o.sent+(o.dropped?' · dropped '+o.dropped:'');
+    return `<i class="${down?'bad':'on'}" title="${tip.replace(/[<>&"]/g,'')}">${OUT[o.kind]||o.kind.toUpperCase()}${extra}</i>`}).join(' · ');
+  $('feeds').innerHTML=(outs?outs+' · ':'')+`<i class="${fd&&!fd.error?'on':'off'}">ADS-B ${fd?(fd.error?'error':fd.aircraft+' aircraft'):'off'}</i> · <i class="${ri&&(ri.receiving||ri.kind==='replay')?'on':'off'}">REMOTE ID ${ri?(ri.receiving||ri.kind==='replay'?ri.drones+' drone'+(ri.drones===1?'':'s'):'no data'):'off'}</i>`;$('nT').textContent=S.counts.tracking;$('nR').textContent=S.counts.rejected;
   $('site').textContent=S.site.name;$('clock').textContent='T+'+Math.floor(S.t)+'s';
 }
 let ME={role:'viewer'};

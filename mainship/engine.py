@@ -194,7 +194,7 @@ class Engine:
             item["aircraft"] = getattr(T, "aircraft", None); item["remote_id"] = getattr(T, "remote_id", None); item["rid_state"] = getattr(T, "rid_state", None)
             aid = self.alerts.by_target.get(T.id)
             if aid and self.alerts.alerts[aid]["target"] != T.id: continue     # an older piece of a re-linked object
-            if aid: item["alert"] = self.alerts.alerts[aid]
+            if aid: item["alert"] = {k: v for k, v in self.alerts.alerts[aid].items() if k != "path"}   # path: internal, numpy
             targets.append(item)
         cams = [dict(id=w.cam.id, pos=list(w.cam.pos[:2]), azimuth=w.cam.azimuth, hfov=w.cam.hfov, **w.status) for w in self.workers]
         air = [dict(callsign=a["callsign"], x=round(a["x"]), y=round(a["y"]), z=round(a["z"]), track=round(np.degrees(np.arctan2(a["vx"], a["vy"])) % 360)) for a in self.air]
