@@ -1,0 +1,4 @@
+rfdetr>=1.7
+opencv-python-headless>=4.9
+pillow>=10
+numpy
