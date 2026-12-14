@@ -8,7 +8,7 @@ Starts from the v0.1 release detector and fixes the two things it left:
 Held-out Halmstad clips (number % 3 == 0) stay out of both trainings and are the scorecard, as before.
 Result: models/det_rfdetr_v01_final.pth + models/cls_types.onnx/.json."""
 import os
-from frontier_notebook import build_frontier
+from release_notebook import build_release
 from rfdetr_notebook import md, code, src
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -96,7 +96,7 @@ print(pd.DataFrame(rows).to_string(index=False)); json.dump(rows, open('cls_real
 
 
 def build_final(kag_nb, find):
-    nb = build_frontier(kag_nb, find); C = nb["cells"]
+    nb = build_release(kag_nb, find); C = nb["cells"]
     def at(start): return next(i for i, c in enumerate(C) if src(c).startswith(start))
     C[0] = md(INTRO)
     s = at("# ---- settings ----")
@@ -129,7 +129,7 @@ def build_final(kag_nb, find):
     t = at("RF = 'rf_out") if any(src(c).startswith("RF = 'rf_out") for c in C) else at("import rfdetr, glob")
     C[t + 1:t + 1] = [md("## 5b · Type classifier on real + synthetic crops (~25 min)"), code("from rfdetr_wrap import RFWrap\nimport glob, cv2, numpy as np, json\n" + CROPS),
                       code("!mkdir -p models\n!python train_typecls.py --data crops --epochs {EP_CLS} --out models/cls_types")]
-    # scorecards: new vs the v0.1 release (the frontier builder named them v0.1 vs v7)
+    # scorecards: new vs the v0.1 release (the release builder named them v0.1 vs v7)
     for c in C:
         x = src(c)
         if x.startswith(("# v0.1 vs v7 on three test sets", "# Real-footage scorecard on the HELD-OUT", "# Independent scorecard: DUT")):

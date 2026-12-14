@@ -1,4 +1,4 @@
-"""Builds notebooks/mainship_frontier_v01_kaggle.ipynb (called by build_notebooks.py): the v0.1 release detector.
+"""Builds notebooks/mainship_v01_release_kaggle.ipynb (called by build_notebooks.py): the v0.1 release detector.
 
 Starts from v7 (held-out Halmstad clips: drones 37/38, false alarms birds 2/17, airplanes 2/19, helicopters 4/20;
 tiny drones 87 % vs v4 92 %) and fixes what v7 left:
@@ -102,7 +102,7 @@ else:
     print('DUT test split not available — independent scorecard skipped')"""
 
 
-def build_frontier(kag_nb, find):
+def build_release(kag_nb, find):
     nb = build_v7(kag_nb, find); C = nb["cells"]
     def at(start): return next(i for i, c in enumerate(C) if src(c).startswith(start))
     C[0] = md(INTRO)
@@ -139,5 +139,5 @@ if __name__ == "__main__":
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import build_notebooks as B
     kag = json.load(open(B.KAG))
-    out = os.path.join(HERE, "notebooks", "mainship_frontier_v01_kaggle.ipynb")
-    json.dump(build_frontier(kag, B.find), open(out, "w"), indent=1); print(out)
+    out = os.path.join(HERE, "notebooks", "mainship_v01_release_kaggle.ipynb")
+    json.dump(build_release(kag, B.find), open(out, "w"), indent=1); print(out)

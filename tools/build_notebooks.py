@@ -157,8 +157,8 @@ if __name__ == "__main__":
     build_real()
     from real_footage_notebook import build_release; build_release()
     from gpu_bench_notebook import build as build_bench
-    from frontier_notebook import build_frontier
-    json.dump(build_frontier(kag, find), open(os.path.join(os.path.dirname(V5), "mainship_frontier_v01_kaggle.ipynb"), "w"), indent=1)
+    from release_notebook import build_release
+    json.dump(build_release(kag, find), open(os.path.join(os.path.dirname(V5), "mainship_v01_release_kaggle.ipynb"), "w"), indent=1)
     from final_notebook import build_final
     json.dump(build_final(kag, find), open(os.path.join(os.path.dirname(V5), "mainship_v01_final_kaggle.ipynb"), "w"), indent=1)
     build_bench()
