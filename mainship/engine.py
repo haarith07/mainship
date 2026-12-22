@@ -3,7 +3,7 @@ import os, threading, time
 import numpy as np, cv2, yaml
 from .geometry import Camera, ray_angles
 from .detect import MotionDetector
-from .track import Tracker, analyse
+from .track import Tracker, analyse, FLAP_MIN_SAMPLES, FLAP_WINDOW_S
 from .fusion import Fuser
 from .alerts import AlertManager
 from .store import Store
@@ -77,8 +77,9 @@ class CameraWorker(threading.Thread):
         det = make_detector(self.det_cfg); offset = 0.0
         while not self.stop:
             cap = cv2.VideoCapture(self.source)
-            if not cap.isOpened(): self.status["state"] = "no signal"; time.sleep(2); continue
-            fps = cap.get(cv2.CAP_PROP_FPS) or 15; is_file = isinstance(self.source, str) and not self.source.startswith(("rtsp", "http"))
+            is_file = isinstance(self.source, str) and not self.source.startswith(("rtsp", "http"))
+            if not cap.isOpened(): self._no_signal(is_file); continue
+            fps = cap.get(cv2.CAP_PROP_FPS) or 15
             i = 0; t0 = time.monotonic(); last_prev = 0; n_proc = 0; tp = time.monotonic()
             self.status["state"] = "live"
             while not self.stop:
@@ -98,15 +99,24 @@ class CameraWorker(threading.Thread):
                 dets = det(frame); self.tracker.update(t, dets); n_proc += 1
                 snap = {}
                 for tr in self.tracker.live(t):
-                    if t - tr.last_t > 0.4: continue
-                    snap[tr.id] = (tr.last_t, tr.last, analyse(tr), [(round(h[1].x), round(h[1].y)) for h in tr.hist[-40:]])
+                    if t - tr.last_t > max(0.4, 1.5 * self.tracker.interval): continue
+                    snap[tr.id] = (tr.last_t, tr.last, analyse(tr, self.tracker.interval), [(round(h[1].x), round(h[1].y)) for h in tr.hist[-40:]])
                 with self.lock: self.snapshot = snap
-                self.status.update(dets=len(dets))
+                self.status.update(dets=len(dets), slow=self.tracker.interval * FLAP_MIN_SAMPLES > FLAP_WINDOW_S)
                 if time.monotonic() - tp > 1: self.status["fps"] = round(n_proc / (time.monotonic() - tp), 1); n_proc = 0; tp = time.monotonic()
                 if time.monotonic() - last_prev > 0.25: self._preview(frame, snap); last_prev = time.monotonic()
             cap.release()
-            if not (is_file and self.loop): self.status["state"] = "ended"; break
+            if not is_file:                                    # a live camera dropped out: keep trying until it is back
+                if not self.stop: self.status["reconnects"] = self.status.get("reconnects", 0) + 1; self._no_signal(is_file)
+                continue
+            if not self.loop: self.status["state"] = "ended"; break
             offset = self.t + 2.0; self.tracker = Tracker()
+
+    def _no_signal(self, is_file):
+        self.status.update(state="no signal", fps=0.0, dets=0)
+        with self.lock: self.snapshot = {}
+        if not is_file: self.t = time.monotonic()              # keep the clock moving so old tracks expire
+        time.sleep(2)
 
     def _preview(self, frame, snap):
         im = frame.copy()
@@ -156,7 +166,7 @@ class Engine:
                 with w.lock: snap = dict(w.snapshot)
                 cam_tracks[w.cam.id] = {}
                 for tid, (lt, d, a, _) in snap.items():
-                    if a["n"] < 3 or t - lt > 0.5: continue
+                    if a["n"] < 3 or t - lt > max(0.5, 2.5 * w.tracker.interval): continue   # slow computer: frames come further apart
                     cam_tracks[w.cam.id][tid] = (lt, d); analyses[(w.cam.id, tid)] = a
             self._t = t
             self.fuser.update(t, cam_tracks); self.analyses = analyses

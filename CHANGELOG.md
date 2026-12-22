@@ -15,6 +15,10 @@
 - Pre-flight `check` covers every output; the console header shows each output's health.
 
 ### Fixed
+- **Missed alerts on slow computers.** Below about 7.5 frames/s per camera the wing-beat check never got enough frames,
+  so objects over 10 px never alerted. Steady, confident detections now stand in for it, and the console says so.
+  On 94 held-out Halmstad clips at 2 frames/s: 37/38 drone clips confirmed (was 1/38), 0/56 bird, plane and helicopter clips.
+- A live camera that dropped out stayed off until a restart. It is now retried until it is back.
 - The console's live view stopped updating once an alert had a 3D track (an internal array was sent to the browser).
 
 ### Project

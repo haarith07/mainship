@@ -13,6 +13,8 @@ TYPE_MIN_SIZE_PX = 12   # type votes only from blobs at least this big. Measured
                         # far drones are 5-7 px, and there the classifier answers 'fixed_wing_recon' for everything
                         # (swarm: 2854/2854 votes, quads included, median prob 0.84) -> 'Orlan-type' on every far drone.
                         # Below this size the honest answer is "drone, type unknown".
+SLOW_MIN_LOOKS = 5       # frame rate too low for the wing-beat check (< 30 looks in 4 s): alert without it, but only on this
+SLOW_MIN_CONF = 0.5     # many looks, this mean confidence, and found in most frames. Marked no_bird_check, never hidden.
 FLAP_MIN_SIZE_PX = 10   # below this, blob-shape noise looks like wing-beats (measured: 6-7 px drones scored 0.15-0.17)
 
 class Track:
@@ -28,14 +30,22 @@ class Track:
 
 class Tracker:
     """Constant-velocity prediction + greedy nearest-neighbour association, gated by object size."""
-    def __init__(self): self.tracks = {}; self._next = 1
+    def __init__(self): self.tracks = {}; self._next = 1; self.interval = 0.0; self._last_t = None
+    @property
+    def max_miss(self):
+        """A computer that only manages a frame every second or two must not lose the track between frames."""
+        return max(MAX_MISS_S, 3 * self.interval)
     def update(self, t, dets):
-        live = [tr for tr in self.tracks.values() if t - tr.last_t <= MAX_MISS_S]
+        if self._last_t is not None and t > self._last_t:       # smoothed time between looked-at frames
+            dt = min(t - self._last_t, 5.0); self.interval = dt if not self.interval else 0.7 * self.interval + 0.3 * dt
+        self._last_t = t
+        wide = min(4.0, max(1.0, self.interval / 0.25))         # slower than 4 frames/s: the object moves further between looks
+        live = [tr for tr in self.tracks.values() if t - tr.last_t <= self.max_miss]
         pairs = []
         for di, d in enumerate(dets):
             for tr in live:
                 px, py = tr.predict(t); dist = math.hypot(d.x - px, d.y - py)
-                if dist < max(30, 3 * max(tr.last.w, tr.last.h)): pairs.append((dist, di, tr.id))
+                if dist < wide * max(30, 3 * max(tr.last.w, tr.last.h)): pairs.append((dist, di, tr.id))
         ud, ut = set(), set()
         for dist, di, tid in sorted(pairs):
             if di in ud or tid in ut: continue
@@ -45,15 +55,15 @@ class Tracker:
                 tr = Track(self._next); self._next += 1; tr.hist.append((t, d)); self.tracks[tr.id] = tr
         # forget long-dead tracks
         for tid in [k for k, tr in self.tracks.items() if t - tr.last_t > 30]: del self.tracks[tid]
-    def live(self, t): return [tr for tr in self.tracks.values() if t - tr.last_t <= MAX_MISS_S]
+    def live(self, t): return [tr for tr in self.tracks.values() if t - tr.last_t <= self.max_miss]
 
 def _smooth(x, k=5):
     if len(x) < k: return x.copy()
     xp = np.pad(x, ((k // 2, k // 2), (0, 0)), mode="edge")
     return np.stack([np.convolve(xp[:, i], np.ones(k) / k, "valid") for i in range(x.shape[1])], 1)
 
-def analyse(tr):
-    """Behaviour + type verdict for one track."""
+def analyse(tr, interval=0.0):
+    """Behaviour + type verdict for one track. interval: seconds between the frames this camera really gets looked at."""
     t = np.array([h[0] for h in tr.hist]); D = [h[1] for h in tr.hist]
     c = np.array([[d.x, d.y] for d in D]); wh = np.array([[d.w, d.h] for d in D])
     dur = float(t[-1] - t[0]); n = len(D)
@@ -95,6 +105,12 @@ def analyse(tr):
     out.update(pattern=p, flap=round(flap, 3), speed_px_s=round(float(speed), 1), straightness=round(float(straight), 2))
     # big enough to show wing-beats but not enough samples yet → hold the alert until the bird check has run
     bird_pending = size >= FLAP_MIN_SIZE_PX and int(recent.sum()) < FLAP_MIN_SAMPLES
+    # Below ~7.5 frames/s those 30 looks never come. Holding the alert then means never alerting at all (that is what
+    # v0.1 did, silently), so on a slow computer steady, confident detections stand in for the wing-beat check.
+    if bird_pending and interval * FLAP_MIN_SAMPLES > FLAP_WINDOW_S and dur >= FLAP_WINDOW_S:
+        found = int(recent.sum()) / max(1.0, FLAP_WINDOW_S / interval)
+        if n >= SLOW_MIN_LOOKS and found >= 0.6 and float(np.mean([d.conf for d in D[-10:]])) >= SLOW_MIN_CONF:
+            bird_pending = False; out["no_bird_check"] = True; out["pattern"] = p + " (too few frames for wing-beat check)"
     if bird_pending and p not in ("classifier: not a drone",): out["pattern"] = p + " (bird check…)"
     out["confirmed"] = dur >= CONFIRM_S and nd <= 0.5 and not p.startswith("flapping") and not bird_pending
     return out

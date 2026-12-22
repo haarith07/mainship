@@ -183,7 +183,7 @@ people where cameras are, and set a retention period. mainship's developers do n
 - A camera track must last **1.5 s** before it can alert; a single-camera (bearing-only) target needs **4 s**.
 - Bird check: wing-beat wobble of the blob's area, judged by the camera with the **largest** view, only when the object is ≥ 10 px and has ≥ 30 samples. Needs **~2 s of consistent evidence** to auto-close an alert.
 - Ghost targets (rays from different objects that happen to cross) are suppressed by requiring **every pair** of cameras in a group to agree, preferring 3-camera agreement. A target that would have to move faster than 120 m/s is split into a new one.
-- A fused target must exist for 1 s before it can alert; an object big enough to show wing-beats waits for the bird check first.
+- A fused target must exist for 1 s before it can alert; an object big enough to show wing-beats waits for the bird check first. Below about 7.5 frames/s that check can't run: there, an alert needs 5+ looks, a hit in most frames and 0.5+ mean confidence instead, and the console says so.
 - **Known aircraft** (flight-data match within 300 m / 200 m vertical, or 1° for single-camera bearings) never alert, and close any alert already open.
 - **Remote ID**: match within 60 m. A confirmed drone with no broadcast for 5 s (while the receiver is working) is flagged **SILENT**.
 
