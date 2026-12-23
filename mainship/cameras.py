@@ -124,7 +124,8 @@ def rtsp_reason(url, timeout=5.0):
                 if m:
                     a = dict(re.findall(r'(\w+)="([^"]*)"', m[1])); h2 = md("DESCRIBE:" + clean); qop = "auth" in a.get("qop", "").split(",")
                     mid = f"{a.get('nonce', '')}:" + ("00000001:0a4f113b:auth:" if qop else "")
-                    auth = (f'Authorization: Digest username="{u}", realm="{a.get("realm", "")}", nonce="{a.get("nonce", "")}", uri="{clean}", response="{md(md(f"{u}:{a.get('realm', '')}:{w}") + ":" + mid + h2)}"'
+                    realm, nonce = a.get("realm", ""), a.get("nonce", ""); resp = md(md(f"{u}:{realm}:{w}") + ":" + mid + h2)
+                    auth = (f'Authorization: Digest username="{u}", realm="{realm}", nonce="{nonce}", uri="{clean}", response="{resp}"'
                             + (', qop=auth, nc=00000001, cnonce="0a4f113b"' if qop else "") + (f', opaque="{a["opaque"]}"' if "opaque" in a else "") + "\r\n")
                 else: auth = "Authorization: Basic " + base64.b64encode(f"{u}:{w}".encode()).decode() + "\r\n"
                 code, t = ask(so, 2, auth)
