@@ -16,6 +16,9 @@ Held-out real video: 94 clips from the public Halmstad drone dataset that the mo
 |---|---|---|
 | **v0.1 (full frame, default)** | **37 / 38 (97%)** | **6 / 56 (11%)** |
 
+On 44 filmed scenes with no drone in them (streets, ports, car parks, 24 s each) it raised a false alert in 2, and drew a passing
+false box in 22% of looks: expect some false alarms on busy scenes.
+
 Still early: about 1 in 9 birds, planes or helicopters raises a false alarm, the test footage is one dataset at 640x512, and the
 long-range mode is experimental. Details and every other mode: [The detector](#with-the-trained-models).
 
