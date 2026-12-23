@@ -2,6 +2,18 @@
 
 ## Unreleased (on main)
 
+### Connect cameras
+- `python3 start.py`: installs, downloads the model, opens the console. This computer only, no login.
+- **Add camera** in the console (admin): finds ONVIF cameras on the network, or takes an address, stream or webcam. Tests the picture
+  first, explains what is wrong (login, address, RTSP off), and starts watching without a restart.
+- `python -m mainship find-cameras` and `add-camera` do the same from the command line.
+- Live cameras: always the newest frame, reconnects by itself, notices a frozen picture after 5 s.
+- All cameras share one copy of the model and take turns; without a graphics card mainship checks the parts of the picture that move
+  or hold a followed object first, and every other part in turn.
+- A camera without a position still alerts. It is never used for 3D or matched to a known aircraft.
+- With no positions set, the console shows the live picture instead of an empty map.
+- New sites from `tools/setup_site.py` start with no cameras instead of made-up ones.
+
 ### Connect to other systems
 - One detection record for every object (`mainship.detection/1`, [schema](docs/detection.schema.json)), including
   where it is in each camera's picture (`boxes`).

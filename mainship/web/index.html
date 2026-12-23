@@ -49,16 +49,18 @@ canvas{position:absolute;inset:0;width:100%;height:100%}
 .btns button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .note{font-size:12.5px;color:var(--mute);margin-top:8px}
 .log{font-family:var(--mono);font-size:11px;color:var(--mute);padding:0 14px 16px;line-height:1.7}
+.solo{position:absolute;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center}.solo[hidden]{display:none}.solo img{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain}
+.solo span{position:absolute;left:12px;top:12px;font-family:var(--mono);font-size:12px;padding:4px 8px;background:var(--bg);color:var(--ink)}
 .empty{color:var(--mute);font-size:13px;padding:0 14px 12px}
 </style></head><body>
 <header>
   <div class="logo"><svg viewBox="180 180 664 664" fill="none"><path d="M512 512 C512 330 330 330 330 512 C330 694 512 694 512 512 C512 330 694 330 694 512 C694 694 512 694 512 512" stroke="currentColor" stroke-width="70" stroke-linecap="round" transform="translate(512 512) scale(1.5) translate(-512 -512)"/></svg>mainship</div>
   <span class="chip off" id="conn">CONNECTING</span><span id="site"></span>
   <div class="stats"><span class="a">ALERTS <b id="nA">0</b></span><span>TRACKING <b id="nT">0</b></span><span>KNOWN AIRCRAFT <b id="nK">0</b></span><span>REJECTED <b id="nR">0</b></span></div>
-  <span class="feeds" id="feeds"></span><a class="hl" href="#" id="theme" title="Light / dark">Light</a><a class="hl" href="/calibrate">Calibrate</a><span class="who" id="who"></span>
+  <span class="feeds" id="feeds"></span><a class="hl" href="#" id="theme" title="Light / dark">Light</a><a class="hl" href="/cameras" id="addcam" style="display:none">Add camera</a><a class="hl" href="/calibrate">Calibrate</a><span class="who" id="who"></span>
 </header>
 <main>
-  <div class="mapwrap"><canvas id="map"></canvas>
+  <div class="mapwrap"><canvas id="map"></canvas><div class="solo" id="solo" hidden><img id="soloimg" alt="Live camera picture"><span id="soloname"></span></div>
     <div class="zoom" id="zoom"><button data-r="1">1 km</button><button data-r="4">4 km</button><button data-r="15">15 km</button><button data-r="70">70 km</button></div>
     <div class="clock" id="clock"></div></div>
   <div class="cams" id="cams"></div>
@@ -85,7 +87,7 @@ function draw(){
   const step=R>30?10:R>8?2:R>2?.5:.25;cx.font='10px ui-monospace,Menlo,monospace';cx.lineWidth=1;
   for(let r=step;r<=R*1.6;r+=step){const[a,b]=P(0,0),[c]=P(r*1000,0);cx.strokeStyle=C.line;cx.beginPath();cx.arc(a,b,Math.abs(c-a),0,7);cx.stroke();cx.fillStyle=C.mute;cx.fillText((r<1?r*1000+' m':r+' km'),c+4,b-4)}
   const[sx,sy]=P(0,0);cx.strokeStyle=C.ink;cx.lineWidth=1.5;cx.strokeRect(sx-6,sy-6,12,12);cx.fillStyle=C.ink;cx.fillText('SITE',sx+10,sy+14);
-  for(const c of S.cameras){const[x,y]=P(c.pos[0],c.pos[1]);const L=R*1000*.35;
+  for(const c of S.cameras){if(c.placed===false)continue;const[x,y]=P(c.pos[0],c.pos[1]);const L=R*1000*.35;
     for(const s of[-1,1]){const a=(c.azimuth+s*c.hfov/2)*Math.PI/180;const[ex,ey]=P(c.pos[0]+L*Math.sin(a),c.pos[1]+L*Math.cos(a));cx.strokeStyle='rgba(76,184,121,.35)';cx.beginPath();cx.moveTo(x,y);cx.lineTo(ex,ey);cx.stroke()}
     cx.fillStyle=c.state==='live'?C.green:C.red;cx.beginPath();cx.moveTo(x,y-6);cx.lineTo(x+5,y+4);cx.lineTo(x-5,y+4);cx.fill();cx.fillStyle=C.mute;cx.fillText(c.id,x+7,y+12)}
   for(const a of S.aircraft||[]){const[x,y]=P(a.x,a.y),r=a.track*Math.PI/180;cx.save();cx.translate(x,y);cx.rotate(r);cx.fillStyle=C.blue;cx.globalAlpha=.85;
@@ -122,12 +124,13 @@ function cards(){
     if(s==='rej'){h+=`<div class="note">${v.pattern} → not a drone. ${t.alert?'Alert closed automatically.':'No alert raised.'}</div></div>`;continue}
     if(k)h+=`<div class="grid"><div><span>SPEED</span><b>${f(k.speed_kmh,' km/h')}</b></div><div><span>ALT</span><b>${f(k.alt,' m')}</b></div><div><span>HEADING</span><b>${k.heading==null?'hover':String(k.heading).padStart(3,'0')+'°'}</b></div>
       <div><span>TO SITE</span><b>${(k.dist/1000).toFixed(2)} km</b></div><div><span>ETA</span><b>${f(eta(k),' s')}</b></div><div><span>MOTION</span><b style="font-size:12.5px">${v.pattern}</b></div></div>`;
-    else h+=`<div class="note">Seen by ${t.cameras.join(', ')} only → bearing, no range yet. ${v.pattern}</div>`;
+    else h+=`<div class="note">Seen by ${t.cameras.join(', ')} only${t.rays&&t.rays.length?'':', position not set'}. ${v.pattern}</div>`;
     if(t.zone)h+=`<div class="zl">Launch zone: <b>bearing ${String(t.zone.bearing).padStart(3,'0')}° · ${t.zone.dmin_km}–${t.zone.dmax_km} km</b> · ±${Math.round(t.zone.half_angle)}°</div>`;
     const r=t.remote_id,rs=t.rid_state;
     if(r)h+=`<div class="rid bc">Remote ID: <b>broadcasting</b> · ${r.id}${r.operator?` · pilot ${(Math.hypot(r.operator[0],r.operator[1])/1000).toFixed(2)} km from site`:''}</div>`;
     else if(rs==='silent')h+=`<div class="rid silent">Remote ID: <b>SILENT</b> — confirmed drone, no broadcast</div>`;
     else if(rs==='checking')h+=`<div class="rid">Remote ID: checking…</div>`;
+    else if(rs==='camera not placed')h+=`<div class="rid">Camera position not set: can't check known aircraft or Remote ID</div>`;
     else if(rs==='no receiver')h+=`<div class="rid">Remote ID: no receiver connected</div>`;
     h+=`<div class="note">Cameras: ${t.cameras.join(', ')}</div>`;
     if(s==='alert'&&ME.role!=='viewer')h+=`<div class="btns"><button class="pri" onclick="decide(${t.alert.id},'confirm')">Confirm</button><button onclick="decide(${t.alert.id},'dismiss')">Dismiss</button></div>`;
@@ -146,15 +149,19 @@ function cards(){
   $('site').textContent=S.site.name;$('clock').textContent='T+'+Math.floor(S.t)+'s';
 }
 let ME={role:'viewer'};
-async function who(){try{ME=await (await fetch('/api/me')).json();$('who').innerHTML=ME.auth?`${ME.name} · ${ME.role}<button onclick="logout()">Sign out</button>`:'<span style="color:var(--amber)">NO LOGIN · closed network only</span>'}catch(e){}}
+async function who(){try{ME=await (await fetch('/api/me')).json();if(ME.role==='admin')$('addcam').style.display='';$('who').innerHTML=ME.auth?`${ME.name} · ${ME.role}<button onclick="logout()">Sign out</button>`:'<span style="color:var(--amber)">NO LOGIN · closed network only</span>'}catch(e){}}
 async function logout(){await fetch('/api/logout',{method:'POST'});location.href='/login'}
 async function decide(id,d){const r=await fetch(`/api/alerts/${id}/decision`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision:d})});
   if(r.status===401)location.href='/login';log()}
 async function log(){try{const ev=await (await fetch('/api/events?limit=25')).json();
   $('log').innerHTML=ev.map(e=>{const d=JSON.parse(e.data||'{}');return `${(e.at||'').slice(11)}  ${e.kind.replace(/_/g,' ')}${e.alert_id?' #'+e.alert_id:''}${d.decision?' · '+d.decision+' by '+d.operator:''}${d.reason?' · '+d.reason:''}`}).join('<br>')||'—'}catch(e){}}
-let camsBuilt=false;
-function camStrip(){if(!S)return;if(!camsBuilt){$('cams').innerHTML=S.cameras.map(c=>`<div class="cam" onclick="big('${c.id}')"><img id="img-${c.id}"><span>${c.id.toUpperCase()}</span><i id="st-${c.id}"></i></div>`).join('');camsBuilt=true}
-  for(const c of S.cameras){$('img-'+c.id).src=`/api/cameras/${c.id}.jpg?${Date.now()}`;$('st-'+c.id).textContent=c.state==='live'?c.fps+' fps'+(c.slow?' · slow: no wing-beat check':''):c.state}}
+let camsBuilt='';
+function camStrip(){if(!S)return;const ids=S.cameras.map(c=>c.id).join();if(camsBuilt!==ids){$('cams').innerHTML=S.cameras.map(c=>`<div class="cam" onclick="big('${c.id}')"><img id="img-${c.id}"><span>${c.id.toUpperCase()}</span><i id="st-${c.id}"></i></div>`).join('');camsBuilt=ids}
+  for(const c of S.cameras){$('img-'+c.id).src=`/api/cameras/${c.id}.jpg?${Date.now()}`;$('st-'+c.id).textContent=c.state==='live'?c.fps+' fps'+(c.slow?' · slow':''):c.state}}
+// no camera has a position yet: the map would be empty, so show the live picture (the camera with an alert first)
+function solo(){if(!S)return;const on=S.cameras.length>0&&S.cameras.every(c=>c.placed===false);$('solo').hidden=!on;$('zoom').style.display=$('clock').style.display=on?'none':'';if(!on)return;
+  const a=S.targets.find(t=>t.live&&t.alert&&!t.alert.decision&&!t.verdict.rejected),c=S.cameras.find(c=>a&&a.cameras.includes(c.id))||S.cameras.find(c=>c.state==='live')||S.cameras[0];
+  $('soloname').textContent=c.id.toUpperCase()+(c.state==='live'?'':' · '+c.state);const im=$('soloimg');if(!im._busy){im._busy=1;im.onload=im.onerror=()=>im._busy=0;im.src=`/api/cameras/${c.id}.jpg?${Date.now()}`}}
 function big(id){$('big').style.display='flex';const im=$('bigimg');im.src=`/api/cameras/${id}/mjpeg`}
 document.getElementById('zoom').onclick=e=>{const b=e.target.closest('button');if(!b)return;R=+b.dataset.r;document.querySelectorAll('#zoom button').forEach(x=>x.classList.toggle('on',x===b));draw()};
 document.querySelector('#zoom button[data-r="4"]').classList.add('on');
@@ -162,5 +169,5 @@ function connect(){const ws=new WebSocket((location.protocol==='https:'?'wss://'
   ws.onopen=()=>{$('conn').textContent='LIVE';$('conn').className='chip live'};
   ws.onclose=e=>{if(e.code===4401){location.href='/login';return}$('conn').textContent='OFFLINE';$('conn').className='chip off';setTimeout(connect,2000)};
   ws.onmessage=m=>{S=JSON.parse(m.data)}}
-size();who();connect();setInterval(cards,500);setInterval(camStrip,700);setInterval(log,2000);(function loop(){draw();requestAnimationFrame(loop)})();
+size();who();connect();setInterval(cards,500);setInterval(camStrip,700);setInterval(solo,350);setInterval(log,2000);(function loop(){draw();requestAnimationFrame(loop)})();
 </script></body></html>

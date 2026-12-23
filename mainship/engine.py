@@ -11,11 +11,14 @@ from .priors import prior
 from .geo import site_from_cfg
 from . import feeds
 from .outputs import Outputs
+from .look import Looker, Turns
+from .cameras import LiveSource, is_live, normalise, add_to_site
 
 def load_cameras(cfg, cfg_dir):
     """Cameras from the site file, with any saved calibration applied on top."""
     cams = [Camera(c["id"], tuple(c["pos"]), c["azimuth"], c["elevation"], c["hfov"], c.get("width", 1280), c.get("height", 720), c.get("roll", 0.0))
             for c in cfg["cameras"]]
+    for cam, c in zip(cams, cfg["cameras"]): cam.placed = bool(c.get("placed", True))
     cal_path = os.path.join(cfg_dir, cfg.get("calibration", "calibration.yaml"))
     if os.path.exists(cal_path):
         cal = yaml.safe_load(open(cal_path)) or {}
@@ -31,13 +34,27 @@ def make_feeds(cfg, cfg_dir, clock):
     if site and cfg.get("remote_id"): rid = feeds.RemoteID(rel(cfg["remote_id"]), site, clock)
     return site, fl, rid
 
-_SHARED = {}
+_SHARED = {}; _SHARED_LOCK = threading.Lock()
+
+class OneAtATime:
+    """A detector several camera threads share: one frame at a time."""
+    def __init__(self, det): self.det = det; self.turns = Turns()
+    def __call__(self, frame, only=None, weight=1.0, latest=None):
+        """latest: called once it is our turn, returns (frame, only) - so the wait doesn't make the picture old."""
+        self.turns.take(weight)
+        try:
+            if latest is not None: frame, only = latest()
+            return self.det(frame, only)
+        finally: self.turns.give()
 
 def make_detector(cfg):
     kind = cfg.get("kind", "motion")
     if kind == "rfdetr":
-        from .detect import RFDETRDetector
-        return RFDETRDetector(cfg["det"], cfg.get("size", "medium"), cfg.get("cls"), cfg.get("imgsz", 640), cfg.get("conf", 0.15), cfg.get("tiled", True))
+        from .detect import RFDETRDetector     # one copy of the model for all cameras with the same settings, used in turn
+        key = ("rfdetr", cfg["det"], cfg.get("size", "medium"), cfg.get("cls"), cfg.get("imgsz", 640), cfg.get("conf", 0.15), cfg.get("tiled", True))
+        with _SHARED_LOCK:
+            if key not in _SHARED: _SHARED[key] = OneAtATime(RFDETRDetector(*key[1:]))
+            return _SHARED[key]
     if kind == "hybrid":                # motion finds, trained detector confirms (one shared model for all cameras)
         from .detect import HybridDetector, RFDETRDetector
         key = (cfg["det"], cfg.get("size", "medium"), cfg.get("cls"), cfg.get("conf", 0.3))
@@ -74,74 +91,131 @@ class CameraWorker(threading.Thread):
         self.status = dict(state="starting", fps=0.0, dets=0); self.stop = False; self.t = 0.0
 
     def run(self):
-        det = make_detector(self.det_cfg); offset = 0.0
+        self.source = normalise(self.source)
+        det = make_detector(self.det_cfg)
+        self._n = 0; self._tp = time.monotonic(); self._last_prev = 0
+        if is_live(self.source): self._run_live(det)
+        else: self._run_file(det)
+
+    def _run_live(self, det):
+        """Newest frame only; a lost camera is retried for as long as mainship runs."""
+        src = LiveSource(self.source); src.start(); n = 0
+        look = self._looker(det)
+        while not self.stop:
+            got = src.read(after=n, timeout=1.0)
+            self.status.update(state=src.state, reconnects=src.reconnects)
+            if got is None:
+                self.t = time.monotonic()                      # keep the clock moving so old tracks expire
+                if src.state != "live": self.status.update(fps=0.0, dets=0)
+                with self.lock: self.snapshot = {}
+                continue
+            if n: self.status["skipped"] = self.status.get("skipped", 0) + got[0] - n - 1
+            n, t, frame = got; self.t = t                      # t = when the frame arrived, not when we got round to it
+            if look is None: self._process(det(frame), frame, t)
+            else:
+                look.watch(frame); near = self._followed(t)
+                if not look.due(t, near):
+                    self.last_frame = frame                    # nothing moves, nothing followed: leave the detector to others
+                    if time.monotonic() - self._last_prev > 0.25: self._preview(frame, {}); self._last_prev = time.monotonic()
+                    self.status["delay_s"] = 0.0; continue
+                def latest():
+                    nonlocal n, t, frame
+                    new = src.read(after=n, timeout=0)
+                    if new is not None: self.status["skipped"] = self.status.get("skipped", 0) + new[0] - n - 1; n, t, frame = new; look.watch(frame)
+                    return frame, look.pick(t, self._followed(t))
+                dets = det(frame, weight=3.0 if near else 1.0 if look.moving else 0.2, latest=latest); self.t = t
+                self._process(dets, frame, t)
+            self.status["delay_s"] = round(time.monotonic() - t, 2)
+        src.close()
+
+    def _looker(self, det):
+        """`look:` in the detector settings: all | smart | auto (smart unless there is a GPU). `look_tiles`: parts per look."""
+        mode = self.det_cfg.get("look", "auto")
+        if not isinstance(det, OneAtATime) or not self.det_cfg.get("tiled", True): return None
+        if mode == "auto":
+            try: import torch; mode = "all" if torch.cuda.is_available() else "smart"
+            except Exception: mode = "smart"
+        return Looker(self.det_cfg.get("look_tiles", 4), self.det_cfg.get("imgsz", 640), self.det_cfg.get("idle_s", 3.0)) if mode == "smart" else None
+
+    def _followed(self, t):
+        W, H = self.cam.width, self.cam.height; out = []
+        for tr in self.tracker.live(t):
+            x, y = tr.predict(t) if t - tr.last_t < 2 * max(self.tracker.interval, 0.2) else (tr.last.x, tr.last.y)
+            out.append((min(max(x, 0), W), min(max(y, 0), H)))
+        return out
+
+    def _run_file(self, det):
+        offset = 0.0
         while not self.stop:
             cap = cv2.VideoCapture(self.source)
-            is_file = isinstance(self.source, str) and not self.source.startswith(("rtsp", "http"))
-            if not cap.isOpened(): self._no_signal(is_file); continue
+            if not cap.isOpened(): self.status["state"] = "no signal"; time.sleep(2); continue
             fps = cap.get(cv2.CAP_PROP_FPS) or 15
-            i = 0; t0 = time.monotonic(); last_prev = 0; n_proc = 0; tp = time.monotonic()
-            self.status["state"] = "live"
+            i = 0; t0 = time.monotonic(); self.status["state"] = "live"
             while not self.stop:
                 ok, frame = cap.read()
                 if not ok: break
                 i += 1
-                if is_file:   # play files in real time so every camera stays on the same clock
-                    due = t0 + i / (fps * self.speed) - time.monotonic()
-                    if due > 0: time.sleep(due)
-                    elif due < -1.0 / fps: self.status["dropped"] = self.status.get("dropped", 0) + 1; continue   # behind: drop, stay in sync
-                t = offset + i / fps if (is_file and self.clock == "video") else time.monotonic()
+                due = t0 + i / (fps * self.speed) - time.monotonic()      # play in real time so every camera stays on the same clock
+                if due > 0: time.sleep(due)
+                elif due < -1.0 / fps: self.status["dropped"] = self.status.get("dropped", 0) + 1; continue   # behind: drop, stay in sync
+                t = offset + i / fps if self.clock == "video" else time.monotonic()
                 self.t = t
                 if (i - 1) % self.every: continue
-                if frame.shape[1] != self.cam.width or frame.shape[0] != self.cam.height:
-                    self.cam.width, self.cam.height = frame.shape[1], frame.shape[0]
-                self.last_frame = frame
-                dets = det(frame); self.tracker.update(t, dets); n_proc += 1
-                snap = {}
-                for tr in self.tracker.live(t):
-                    if t - tr.last_t > max(0.4, 1.5 * self.tracker.interval): continue
-                    snap[tr.id] = (tr.last_t, tr.last, analyse(tr, self.tracker.interval), [(round(h[1].x), round(h[1].y)) for h in tr.hist[-40:]])
-                with self.lock: self.snapshot = snap
-                self.status.update(dets=len(dets), slow=self.tracker.interval * FLAP_MIN_SAMPLES > FLAP_WINDOW_S)
-                if time.monotonic() - tp > 1: self.status["fps"] = round(n_proc / (time.monotonic() - tp), 1); n_proc = 0; tp = time.monotonic()
-                if time.monotonic() - last_prev > 0.25: self._preview(frame, snap); last_prev = time.monotonic()
+                self._process(det(frame), frame, t)
             cap.release()
-            if not is_file:                                    # a live camera dropped out: keep trying until it is back
-                if not self.stop: self.status["reconnects"] = self.status.get("reconnects", 0) + 1; self._no_signal(is_file)
-                continue
             if not self.loop: self.status["state"] = "ended"; break
             offset = self.t + 2.0; self.tracker = Tracker()
 
-    def _no_signal(self, is_file):
-        self.status.update(state="no signal", fps=0.0, dets=0)
-        with self.lock: self.snapshot = {}
-        if not is_file: self.t = time.monotonic()              # keep the clock moving so old tracks expire
-        time.sleep(2)
+    def _process(self, dets, frame, t):
+        if frame.shape[1] != self.cam.width or frame.shape[0] != self.cam.height:
+            self.cam.width, self.cam.height = frame.shape[1], frame.shape[0]
+        self.last_frame = frame
+        self.tracker.update(t, dets); self._n += 1
+        snap = {}
+        for tr in self.tracker.live(t):
+            if t - tr.last_t > max(0.4, 1.5 * self.tracker.interval): continue
+            snap[tr.id] = (tr.last_t, tr.last, analyse(tr, self.tracker.interval), [(round(h[1].x), round(h[1].y)) for h in tr.hist[-40:]])
+        with self.lock: self.snapshot = snap
+        self.status.update(dets=len(dets), slow=self.tracker.interval * FLAP_MIN_SAMPLES > FLAP_WINDOW_S); now = time.monotonic()
+        if now - self._tp > 1: self.status["fps"] = round(self._n / (now - self._tp), 1); self._n = 0; self._tp = now
+        if now - self._last_prev > 0.25: self._preview(frame, snap); self._last_prev = now
 
     def _preview(self, frame, snap):
         im = frame.copy()
         for tid, (_, d, a, trail) in snap.items():
             col = (82, 82, 224) if a["confirmed"] else (58, 163, 232) if a["pattern"].startswith(("flap", "class")) else (170, 170, 170)
-            if len(trail) > 1: cv2.polylines(im, [np.array(trail, np.int32)], False, col, 2, cv2.LINE_AA)
+            if len(trail) > 1 and self.tracker.interval < 0.25: cv2.polylines(im, [np.array(trail, np.int32)], False, col, 2, cv2.LINE_AA)
             x0, y0, x1, y1 = map(int, d.xyxy()); cv2.rectangle(im, (x0 - 6, y0 - 6), (x1 + 6, y1 + 6), col, 2)
-            cv2.putText(im, f"{tid} {a['type'] if a['type'] not in ('unknown',) else ''} {a['pattern']}", (x0 - 6, max(16, y0 - 12)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, col, 2, cv2.LINE_AA)
+            cv2.putText(im, f"{tid} {a['type'] if a['type'] not in ('unknown',) else ''} {a['pattern'].split(' (')[0]}", (x0 - 6, max(16, y0 - 12)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, col, 2, cv2.LINE_AA)
         s = 640 / im.shape[1]; im = cv2.resize(im, (640, int(im.shape[0] * s)))
         ok, buf = cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 70])
         if ok: self.jpeg = buf.tobytes()
 
 class Engine:
     def __init__(self, cfg_path):
-        cfg = yaml.safe_load(open(cfg_path)); self.cfg = cfg; self.dir = os.path.dirname(os.path.abspath(cfg_path))
+        cfg = yaml.safe_load(open(cfg_path)); self.cfg = cfg; self.cfg_path = cfg_path; self.dir = os.path.dirname(os.path.abspath(cfg_path))
         self.site = cfg.get("site", {"name": "site"})
         self.cams, self.cal_path = load_cameras(cfg, self.dir)
         self._t = 0.0; self.geo, self.flights, self.rid = make_feeds(cfg, self.dir, lambda: self._t)
         self.store = Store(cfg.get("db", "mainship.db"))
-        self.workers = [CameraWorker(cam, c["source"], c.get("detector", cfg.get("detector", {})), cfg.get("clock", "video"), cfg.get("loop", False), c.get("every", 1), cfg.get("playback_speed", 1.0))
-                        for cam, c in zip(self.cams, cfg["cameras"])]
+        self.workers = [self._worker(cam, c) for cam, c in zip(self.cams, cfg["cameras"])]
         self.fuser = Fuser(self.cams); self.alerts = AlertManager(self.store)
         self.state = {}; self.lock = threading.Lock(); self.stop = False; self.analyses = {}; self.air = []; self.rids = []
         self.outputs = Outputs(cfg.get("outputs"), self.geo, site_name=self.site.get("name"),
                                cameras=[c["id"] for c in cfg.get("cameras", [])])   # MQTT, webhook, CoT/TAK, VMS, SAPIENT (mainship/outputs.py)
+
+    def _worker(self, cam, c):
+        cfg = self.cfg
+        return CameraWorker(cam, c["source"], c.get("detector", cfg.get("detector", {})), cfg.get("clock", "video"), cfg.get("loop", False), c.get("every", 1), cfg.get("playback_speed", 1.0))
+
+    def add_camera(self, entry, by="operator"):
+        """Save a camera to the site file and start watching it now, without a restart."""
+        add_to_site(self.cfg_path, entry)
+        cam = load_cameras(dict(self.cfg, cameras=[entry]), self.dir)[0][0]; w = self._worker(cam, entry)
+        self.cfg["cameras"] = (self.cfg.get("cameras") or []) + [entry]
+        self.fuser.cams[cam.id] = cam; self.cams.append(cam); self.workers = self.workers + [w]      # new list: the loop may be reading the old one
+        self.store.event(self._t, "camera_added", None, camera=cam.id, by=by)
+        w.start(); return cam
 
     def apply_calibration(self, cid, params, by="operator"):
         cam = next(c for c in self.cams if c.id == cid)
@@ -191,7 +265,7 @@ class Engine:
                 rays = []
                 for k in T.current:
                     w = next(w for w in self.workers if w.cam.id == k[0]); d = w.snapshot.get(k[1])
-                    if d: az, el = ray_angles(w.cam.pixel_to_ray(d[1].x, d[1].y)); rays.append(dict(cam=k[0], pos=list(w.cam.pos[:2]), az=round(az, 1), el=round(el, 1)))
+                    if d and getattr(w.cam, "placed", True): az, el = ray_angles(w.cam.pixel_to_ray(d[1].x, d[1].y)); rays.append(dict(cam=k[0], pos=list(w.cam.pos[:2]), az=round(az, 1), el=round(el, 1)))
                 item["rays"] = rays
             boxes = []                                   # where the object is in each camera's picture, 0-1 of the frame
             for k in T.current:
@@ -206,7 +280,7 @@ class Engine:
             if aid and self.alerts.alerts[aid]["target"] != T.id: continue     # an older piece of a re-linked object
             if aid: item["alert"] = {k: v for k, v in self.alerts.alerts[aid].items() if k != "path"}   # path: internal, numpy
             targets.append(item)
-        cams = [dict(id=w.cam.id, pos=list(w.cam.pos[:2]), azimuth=w.cam.azimuth, hfov=w.cam.hfov, **w.status) for w in self.workers]
+        cams = [dict(id=w.cam.id, pos=list(w.cam.pos[:2]), azimuth=w.cam.azimuth, hfov=w.cam.hfov, placed=getattr(w.cam, "placed", True), **w.status) for w in self.workers]
         air = [dict(callsign=a["callsign"], x=round(a["x"]), y=round(a["y"]), z=round(a["z"]), track=round(np.degrees(np.arctan2(a["vx"], a["vy"])) % 360)) for a in self.air]
         rids = [dict(id=r["id"], x=round(r["x"]), y=round(r["y"]), z=round(r["z"]), operator=r.get("operator")) for r in self.rids]
         fs = dict(flight_data=self.flights.status(t) if self.flights else None, remote_id=self.rid.status(t) if self.rid else None)

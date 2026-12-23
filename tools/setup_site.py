@@ -2,8 +2,7 @@
 
 Makes <dir>/site.yaml from the example (with a fresh random Remote ID receiver key), creates the first admin login
 with two-factor (prints the authenticator key + otpauth URI to scan), then runs the pre-flight check.
-Edit the cameras in <dir>/site.yaml afterwards (RTSP addresses, positions), then:
-    python -m mainship check <dir>/site.yaml        # until READY
+Then start it, sign in, and press Add camera:
     python -m mainship run <dir>/site.yaml --host 0.0.0.0   (or: docker compose up -d)
 """
 import argparse, getpass, os, secrets, shutil, sys
@@ -11,6 +10,17 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 from mainship.auth import add_user, new_totp_secret, totp_uri
 from mainship.check import run_checks, print_report
+
+
+def start_empty(s):
+    """The example's cameras, outputs and flight-data receiver are made up: keep them as commented examples, so a new site
+    doesn't try to reach machines that aren't there. Cameras are added in the console (Add camera)."""
+    out, off = [], False
+    for l in s.split("\n"):
+        key = l.split(":")[0] if l[:1] not in (" ", "#", "") else None
+        if key is not None: off = key in ("cameras", "outputs", "flight_data")
+        out.append("# " + l if off and l.strip() and not l.startswith("#") else l)
+    return "\n".join(out).rstrip("\n") + "\n\ncameras: []\n"
 
 
 def setup(d, admin, password, models_dir=None, force=False):
@@ -23,7 +33,8 @@ def setup(d, admin, password, models_dir=None, force=False):
         s = s.replace("CHANGE-ME-long-random-string", secrets.token_urlsafe(32))
         m = models_dir or os.path.join(HERE, "models")
         s = s.replace("models/", os.path.relpath(m, d).replace(os.sep, "/") + "/")
-        open(site, "w").write(s)
+        s = start_empty(s)
+        with os.fdopen(os.open(site, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f: f.write(s)
         print(f"wrote {site} (Remote ID receiver key generated)")
     users = os.path.join(d, "users.yaml")
     sec = new_totp_secret()
@@ -42,5 +53,5 @@ if __name__ == "__main__":
     pw = sys.stdin.readline().strip() if a.password_stdin else getpass.getpass(f"password for {a.admin} (12+ characters): ")
     if len(pw) < 12: sys.exit("password too short: use 12+ characters")
     site = setup(a.dir, a.admin, pw, a.models, a.force)
-    print("\npre-flight check (edit the cameras in site.yaml, then re-run `python -m mainship check` until READY):\n")
+    print("\npre-flight check (add cameras in the console, then re-run `python -m mainship check` until READY):\n")
     print_report(run_checks(site, load_models=False, cam_timeout=3))

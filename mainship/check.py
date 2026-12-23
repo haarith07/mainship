@@ -12,20 +12,14 @@ OK, WARN, FAIL = "OK", "WARN", "FAIL"
 
 
 def _cam(c, cfg_dir, timeout_s):
-    import cv2
     src = c.get("source")
     if src is None: return FAIL, "no source"
-    if isinstance(src, str) and not src.startswith(("rtsp", "http")) and not src.isdigit():
+    from .cameras import is_live, open_capture
+    if isinstance(src, str) and not is_live(src):
         p = src if os.path.isabs(src) else os.path.join(cfg_dir, src)
         if not os.path.exists(p) and not os.path.exists(src): return FAIL, f"file not found: {src}"
         src = p if os.path.exists(p) else src
-    if isinstance(src, str) and src.isdigit(): src = int(src)
-    cap = cv2.VideoCapture()
-    try: cap.setExceptionMode(False)
-    except Exception: pass
-    params = [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, int(timeout_s * 1000), cv2.CAP_PROP_READ_TIMEOUT_MSEC, int(timeout_s * 1000)]
-    try: opened = cap.open(src, cv2.CAP_ANY, params)
-    except Exception: opened = cap.open(src)
+    cap = open_capture(src, timeout_s); opened = cap.isOpened()
     if not opened: return FAIL, "can't open stream (address, password, network?)"
     t0, n, shape = time.time(), 0, None
     while n < 10 and time.time() - t0 < timeout_s:

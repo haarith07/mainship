@@ -1,5 +1,5 @@
 """HTTP + WebSocket API, login, and the operator console."""
-import asyncio, hmac, json, os
+import asyncio, hmac, json, os, re, threading, urllib.parse
 import cv2
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request, Depends
 from fastapi.responses import FileResponse, Response, StreamingResponse, JSONResponse, RedirectResponse
@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from .auth import Auth
 from .calibrate import solve
 from .geometry import Camera
+from . import cameras, camera_cli
 
 WEB = os.path.join(os.path.dirname(__file__), "web")
 COOKIE = "mainship_session"
@@ -30,6 +31,13 @@ class CalSolve(BaseModel):
     points: list[CalPoint]
     fix_hfov: float | None = None
 
+class NewCamera(BaseModel):
+    name: str
+    host: str = ""; url: str = ""; make: str = ""; channel: int = 1
+    username: str = ""; password: str = ""
+    lat: float | None = None; lon: float | None = None; height: float | None = None; azimuth: float | None = None
+    fov: float | None = None      # horizontal field of view, degrees
+
 class CalApply(BaseModel):
     azimuth: float; elevation: float; hfov: float; roll: float = 0.0
 
@@ -45,6 +53,13 @@ def create_app(engine):
     auth = make_auth(engine)
     OPEN = {"/login", "/api/login", "/favicon.ico", "/healthz"}
 
+    # `local_only: true` (start.py): no login, so refuse anything not addressed to this computer. The Host check stops a web page
+    # elsewhere from reaching the console through a name it points at 127.0.0.1; the Origin check stops its scripts.
+    local_only = bool(engine.cfg.get("local_only")); LOCAL = {"127.0.0.1", "localhost", "::1"}
+    def local(c):
+        o = c.headers.get("origin")
+        return (c.client is None or c.client.host in LOCAL) and c.url.hostname in LOCAL and (not o or urllib.parse.urlsplit(o).hostname in LOCAL)
+
     def user_of(req_or_ws):
         if auth is None: return dict(name="local", role="admin")
         tok = req_or_ws.cookies.get(COOKIE)
@@ -59,6 +74,7 @@ def create_app(engine):
     @app.middleware("http")
     async def gate(request: Request, call_next):
         p = request.url.path
+        if local_only and not local(request): return JSONResponse({"detail": "this console only answers its own computer"}, status_code=403)
         if auth is not None and p not in OPEN and not user_of(request):
             if p.startswith("/api/remoteid") and request.headers.get("x-mainship-key") == engine.cfg.get("remote_id", {}).get("key"):
                 return await call_next(request)          # receiver bridges post with a shared key instead of a login
@@ -143,6 +159,39 @@ def create_app(engine):
                 await asyncio.sleep(0.25)
         return StreamingResponse(gen(), media_type="multipart/x-mixed-replace; boundary=f")
 
+    # ---------- find and add cameras (admin only: it makes this machine open network connections) ----------
+    adding = threading.Lock()
+    @app.get("/cameras")
+    def cam_page(u=Depends(need("admin"))): return FileResponse(os.path.join(WEB, "cameras.html"))
+    @app.get("/api/setup/cameras")
+    def cam_find(u=Depends(need("admin"))):
+        have = {urllib.parse.urlsplit(str(c.get("source"))).hostname for c in engine.cfg.get("cameras") or []}
+        try: found = cameras.discover(4.0)
+        except OSError: raise HTTPException(503, "this computer is not on a network that can be searched")
+        return dict(found=[dict(host=m["host"], name=m["name"][:60], model=m["model"][:60], added=m["host"] in have) for m in found])
+    @app.post("/api/setup/cameras")
+    def cam_add(b: NewCamera, u=Depends(need("admin"))):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", b.name): raise HTTPException(400, "name: letters, numbers, - and _ only")
+        if any(c.id == b.name for c in engine.cams): raise HTTPException(400, "there is already a camera with that name")
+        host, url = b.host.strip(), b.url.strip()
+        if url and not re.fullmatch(r"\d{1,2}|(rtsps?|https?)://\S+", url): raise HTTPException(400, "stream address must start with rtsp:// or http://, or be a webcam number")
+        if not url and not re.fullmatch(r"[A-Za-z0-9.-]{1,253}", host): raise HTTPException(400, "camera address: something like 192.168.1.20")
+        if b.fov is not None and not 1 <= b.fov <= 170: raise HTTPException(400, "field of view: between 1 and 170 degrees")
+        pos = None; az = 0.0
+        if any(v is not None for v in (b.lat, b.lon, b.azimuth)):
+            if None in (b.lat, b.lon, b.azimuth): raise HTTPException(400, "position needs latitude, longitude and compass direction, or none of them")
+            if engine.geo is None: raise HTTPException(400, "site lat/lon not set in the site file")
+            pos = engine.geo.to_xyz(b.lat, b.lon, None); az = b.azimuth % 360; pos = (pos[0], pos[1], b.height if b.height is not None else 4.0)
+        if not adding.acquire(blocking=False): raise HTTPException(409, "another camera is being added")
+        try:
+            src, w, h, fps = camera_cli.connect(host or None, url or None, b.make or None, b.channel, b.username or None, b.password)
+            engine.add_camera(cameras.camera_entry(b.name, src, w, h, pos, az, hfov=b.fov), by=u["name"])
+        except cameras.CameraError as e: raise HTTPException(400, str(e))
+        except (ValueError, AssertionError) as e: raise HTTPException(400, str(e))
+        except OSError: raise HTTPException(500, "could not write the site file")
+        finally: adding.release()
+        return dict(ok=True, id=b.name, width=w, height=h, fps=round(fps, 1), placed=pos is not None)
+
     # ---------- calibration ----------
     @app.get("/api/calibration")
     def cal_list():
@@ -181,7 +230,7 @@ def create_app(engine):
         return JSONResponse(dict(schema="mainship.detection/1", records=engine.outputs.latest, outputs=engine.outputs.status()))
     @app.websocket("/ws/detections")
     async def ws_detections(sock: WebSocket):
-        if auth is not None and not user_of(sock) and not key_ok(sock): await sock.close(code=4401); return
+        if (local_only and not local(sock)) or (auth is not None and not user_of(sock) and not key_ok(sock)): await sock.close(code=4401); return
         await sock.accept(); seen = None
         try:
             while True:
@@ -192,7 +241,7 @@ def create_app(engine):
 
     @app.websocket("/ws")
     async def ws(sock: WebSocket):
-        if auth is not None and not user_of(sock): await sock.close(code=4401); return
+        if (local_only and not local(sock)) or (auth is not None and not user_of(sock)): await sock.close(code=4401); return
         await sock.accept()
         try:
             while True:

@@ -70,8 +70,10 @@ class TiledDetector(Detector):
     def _classify(self, crops):
         if self.cls_kind == "onnx": return list(self.cls.predict(crops))
         return [r.probs.data.cpu().numpy() for r in self.cls.predict(crops, imgsz=96, verbose=False)]
-    def _boxes(self, frame):
-        H, W = frame.shape[:2]; T = tiles(W, H, self.imgsz) if self.tiled else []
+    def _boxes(self, frame, only=None):
+        """only: check these tiles (see look.py) instead of all of them. The whole frame is always checked too."""
+        H, W = frame.shape[:2]; T = (tiles(W, H, self.imgsz) if only is None else list(only)) if self.tiled else []
+        T = [q for q in T if q != (0, 0, W, H)]            # a tile that IS the whole frame was checked twice
         crops = [frame[y:y + h, x:x + w] for x, y, w, h in T] + [frame]
         out = []
         for (x, y, w, h), b in zip(T + [(0, 0, W, H)], self._predict(crops)):
@@ -79,8 +81,8 @@ class TiledDetector(Detector):
             b = np.array(b, float).reshape(-1, 5); b[:, [0, 2]] += x; b[:, [1, 3]] += y
             out.append(b)
         return nms(np.concatenate(out)) if out else np.zeros((0, 5))
-    def __call__(self, frame):
-        boxes = self._boxes(frame); dets = []
+    def __call__(self, frame, only=None):
+        boxes = self._boxes(frame, only); dets = []
         probs = self._classify([crop(frame, b) for b in boxes]) if (self.cls and len(boxes)) else [None] * len(boxes)
         for b, p in zip(boxes, probs):
             d = Detection((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, b[2] - b[0], b[3] - b[1], float(b[4]), "drone", float(b[4]))

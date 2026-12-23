@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>mainship · add a camera</title>
+<style>
+:root{--bg:#0b0b0c;--panel:#121214;--line:#25252a;--ink:#ececec;--mute:#8a8a90;--red:#e05252;--green:#4cb879;--amber:#e8a33a;--mono:ui-monospace,"SF Mono",Menlo,monospace}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+header{height:52px;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid var(--line)}
+header a{color:var(--mute);text-decoration:none;font-size:14px}header b{font-weight:500}
+main{max-width:640px;margin:0 auto;padding:28px 16px 60px}
+h1{font-size:24px;font-weight:500;margin:0 0 6px}h2{font-size:16px;font-weight:500;margin:32px 0 10px}
+p{font-size:14px;line-height:1.55;color:var(--mute);margin:0 0 14px}
+label{display:block;font-size:13px;margin:14px 0 6px}
+input,select{background:var(--bg);border:1px solid var(--line);color:var(--ink);font:inherit;font-size:15px;height:42px;padding:0 10px;border-radius:2px;width:100%}
+input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+button{min-height:42px;padding:0 16px;font:inherit;font-size:14px;border-radius:2px;cursor:pointer;border:1px solid var(--line);background:none;color:var(--ink)}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink);width:100%;margin-top:20px}button:disabled{opacity:.45;cursor:default}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}@media(max-width:480px){.two{grid-template-columns:1fr}}
+#found button{display:flex;justify-content:space-between;gap:12px;align-items:center;width:100%;text-align:left;margin-top:8px;padding:8px 12px}
+#found button.on{border-color:var(--ink)}#found small{color:var(--mute);font-family:var(--mono);font-size:12px}
+details{border-top:1px solid var(--line);margin-top:20px;padding-top:14px}summary{cursor:pointer;font-size:14px}
+#msg{margin-top:16px;font-size:14px;line-height:1.5}.ok{color:var(--green)}.bad{color:var(--red)}.warn{color:var(--amber)}
+#shot{display:none;width:100%;border:1px solid var(--line);margin-top:14px}
+</style></head><body>
+<header><a href="/">← console</a><b>Add a camera</b></header>
+<main>
+  <h1>Add a camera</h1>
+  <p>mainship tests the picture first and only saves a camera that works.</p>
+  <p class="warn" id="plain" hidden>This page is not encrypted, so the camera password travels in the clear. Use it only on a network you trust.</p>
+  <button id="find">Find cameras on this network</button> <button id="cam0" type="button">Use this computer's webcam</button><div id="found" aria-live="polite"></div>
+  <form id="f" autocomplete="off">
+    <h2>Camera details</h2>
+    <label for="host">Camera address</label><input id="host" placeholder="192.168.1.20" spellcheck="false">
+    <div class="two"><div><label for="user">Camera user name</label><input id="user" autocomplete="off" spellcheck="false"></div>
+    <div><label for="pass">Camera password</label><input id="pass" type="password" autocomplete="new-password"></div></div>
+    <p style="margin-top:8px">This is the camera's own login, not your mainship login. A view-only one is best.</p>
+    <label for="name">Name it</label><input id="name" required maxlength="40" pattern="[A-Za-z0-9_\-]+" placeholder="north_gate" title="Letters, numbers, - and _ only">
+    <details><summary>It wasn't found, or it's on a recorder</summary>
+      <div class="two"><div><label for="make">Make</label><select id="make"><option value="">Find out automatically</option><option value="amcrest">Amcrest</option><option value="axis">Axis</option><option value="bosch">Bosch</option><option value="dahua">Dahua</option><option value="foscam">Foscam</option><option value="hanwha">Hanwha</option><option value="hikvision">Hikvision</option><option value="reolink">Reolink</option><option value="tapo">Tapo</option><option value="ubiquiti">Ubiquiti</option><option value="uniview">Uniview</option><option value="vivotek">Vivotek</option></select></div>
+      <div><label for="ch">Channel on the recorder</label><input id="ch" type="number" min="1" max="256" value="1"></div></div>
+      <label for="url">Or paste a stream address (or a webcam number, such as 0)</label><input id="url" placeholder="rtsp://192.168.1.20/live" spellcheck="false"></details>
+    <label for="fov">Field of view in degrees (optional)</label><input id="fov" inputmode="decimal" placeholder="for example 90">
+    <p style="margin-top:8px">The horizontal angle from the camera's spec sheet. Used for direction and 3D position once you set where the camera stands.</p>
+    <details><summary>Where it stands (optional)</summary>
+      <p style="margin-top:10px">Without this the camera still alerts, but can't show direction or join other cameras for a 3D position.</p>
+      <div class="two"><div><label for="lat">Latitude</label><input id="lat" inputmode="decimal"></div><div><label for="lon">Longitude</label><input id="lon" inputmode="decimal"></div>
+      <div><label for="az">Compass direction it faces (0–360)</label><input id="az" inputmode="decimal"></div><div><label for="ht">Height above the site (metres)</label><input id="ht" inputmode="decimal" placeholder="4"></div></div></details>
+    <button class="pri" id="go">Test and add</button>
+  </form>
+  <div id="msg" role="status"></div><img id="shot" alt="Live picture from the new camera">
+</main>
+<script>
+const $=id=>document.getElementById(id);let poll=null;
+$('plain').hidden=location.protocol==='https:'||['localhost','127.0.0.1'].includes(location.hostname);
+const say=(t,c)=>{$('msg').textContent=t;$('msg').className=c||''};
+async function call(opt){const r=await fetch('/api/setup/cameras',opt);if(r.status===401){location.href='/login';throw Error('Sign in again')}
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(typeof j.detail==='string'?j.detail:'Check what you typed');return j}
+$('find').onclick=async()=>{$('find').disabled=true;$('find').textContent='Looking…';$('found').textContent='';
+  try{const j=await call();if(!j.found.length){const p=document.createElement('p');p.style.marginTop='12px';p.textContent="None answered. Some cameras have ONVIF switched off (often under Network, then Integration). You can still type the address below.";$('found').append(p)}
+    for(const c of j.found){const b=document.createElement('button');b.type='button';const n=document.createElement('span'),h=document.createElement('small');
+      n.textContent=[c.name,c.model].filter(Boolean).join(' ')||'Camera';h.textContent=c.host+(c.added?' · added':'');b.append(n,h);
+      b.onclick=()=>{document.querySelectorAll('#found button').forEach(x=>x.classList.toggle('on',x===b));$('host').value=c.host;$('url').value='';$('user').focus()};$('found').append(b)}
+  }catch(e){$('found').textContent=e.message}$('find').disabled=false;$('find').textContent='Find cameras on this network'};
+$('cam0').onclick=()=>{$('url').value='0';$('host').value='';$('user').value=$('pass').value='';if(!$('name').value)$('name').value='webcam';$('f').requestSubmit()};
+const num=id=>{const v=$(id).value.trim().replace(',','.');if(!v)return null;if(isNaN(+v))throw Error('Field of view and position: numbers only');return +v};
+$('f').onsubmit=async e=>{e.preventDefault();clearInterval(poll);$('shot').style.display='none';
+  if(!$('host').value.trim()&&!$('url').value.trim()){say('Type the camera address, or pick one from the list.','bad');return}
+  $('go').disabled=true;say('Connecting. This can take up to 30 seconds…');
+  try{const j=await call({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('name').value.trim(),host:$('host').value.trim(),url:$('url').value.trim(),
+      make:$('make').value,channel:+$('ch').value||1,username:$('user').value.trim(),password:$('pass').value,lat:num('lat'),lon:num('lon'),azimuth:num('az'),height:num('ht'),fov:num('fov')})});
+    say(`${j.id} is added and being watched. ${j.width}×${j.height}, ${Math.round(j.fps)} frames a second.`,'ok');$('pass').value='';$('name').value='';
+    const im=$('shot');im.onload=()=>im.style.display='block';const load=()=>im.src=`/api/cameras/${j.id}.jpg?${Date.now()}`;load();poll=setInterval(load,1000);
+  }catch(x){const m=x.message;say('Not added: '+m[0].toLowerCase()+m.slice(1)+'.','bad')}$('go').disabled=false};
+fetch('/api/me').then(r=>r.json()).then(m=>{if(m.role!=='admin')location.href='/'});
+</script></body></html>

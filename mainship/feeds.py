@@ -160,6 +160,8 @@ def annotate(targets, t, cams, flights=None, rid=None):
     for T in targets.values():
         if not hasattr(T, "current") or t - T.last_t > 0.01: continue
         T.aircraft = T.remote_id = None
+        if all(k[0] in cams and not getattr(cams[k[0]], "placed", True) for k in T.current):
+            T.rid_state = "camera not placed"; continue       # its bearings mean nothing: never match (and so silence) on them
         if not T.bearing_only and T.hist:
             p = np.asarray(T.hist[-1][1])
             m = match_point(p, ac, t, gate_xy=300, gate_z=200) if ac else None

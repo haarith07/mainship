@@ -19,6 +19,28 @@ Held-out real video: 94 clips from the public Halmstad drone dataset that the mo
 Still early: about 1 in 9 birds, planes or helicopters raises a false alarm, the test footage is one dataset at 640x512, and the
 long-range mode is experimental. Details and every other mode: [The detector](#with-the-trained-models).
 
+## Connect your cameras
+
+```bash
+git clone https://github.com/haarith07/mainship && cd mainship
+python3 start.py            # Windows: py start.py
+```
+
+The first run installs what it needs and downloads the model (allow 1-2 GB), then opens the console in your browser. Press
+**Add camera**, then **Find cameras on this network**, or type the camera's address and login, or use the computer's webcam.
+mainship tests the picture before it saves a camera, and starts watching it straight away.
+
+- **Which cameras:** ones that offer an **RTSP** stream (most IP security cameras and recorders do) or are found by **ONVIF**, and webcams.
+  Cameras that only work through their maker's phone app usually can't be used.
+- **Which login:** the camera's own, not your account with its maker. It is stored in `.run/site.yaml` on your computer.
+- **One camera is enough for an alert.** It takes about 10 seconds of steady sight. Direction, 3D position and checks against known
+  aircraft need the camera's position (Calibrate).
+- **Speed:** without a graphics card a camera gets a look every second or few, and more cameras share that. Fast fly-pasts can be missed.
+- The console answers this computer only and has no login. For a site with several people use `tools/setup_site.py` (logins with two-factor).
+
+From the command line: `python -m mainship find-cameras` and `python -m mainship add-camera site.yaml --host 192.168.1.20 --user viewer`.
+Tested so far with stand-in network cameras (H.264, H.265, logins, dropouts, freezes), **not yet across real makes**: if yours doesn't connect, please open an issue.
+
 ## Get the model
 
 ```bash
@@ -68,7 +90,7 @@ pip install -r requirements.txt
 python tools/make_test_site.py --out data/demo     # 3 synthetic cameras, ~2 min to render
 python -m mainship run data/demo/site.yaml          # open http://localhost:8000
 python tools/evaluate_site.py data/demo             # score against ground truth
-pip install pytest httpx2 && pytest -q             # ~75 tests, under a minute
+pip install pytest httpx2 && pytest -q             # about 120 tests, a minute or two
 ```
 
 The demo site: a Shahed-type drone inbound at 180 km/h (no Remote ID), a recon quad hovering 500 m out (broadcasting Remote ID),
@@ -160,7 +182,7 @@ the classifier; the model-free motion detector can only say "unknown object".
 
 **Fastest install (a site):** `python tools/setup_site.py --dir site --admin ops` writes `site/site.yaml` (fresh Remote ID key),
 creates the first admin login with two-factor and runs the pre-flight check. Put the model files from the release in `models/`
-(checked against `models/MANIFEST.sha256`), edit the cameras, then `docker compose up -d` (or `python -m mainship run site/site.yaml --host 0.0.0.0`).
+(checked against `models/MANIFEST.sha256`), then `docker compose up -d` (or `python -m mainship run site/site.yaml --host 0.0.0.0`), sign in and press **Add camera**.
 `GET /healthz` (no login) answers 503 if a camera has no signal, for Docker or any monitor.
 
 ## Setting up a real site
@@ -180,7 +202,7 @@ people where cameras are, and set a retention period. mainship's developers do n
 **viewer** watches · **operator** confirms/dismisses alerts and calibrates · **admin** everything. Every decision and calibration is logged with the user's name.
 
 ## Rules that keep false alarms down
-- A camera track must last **1.5 s** before it can alert; a single-camera (bearing-only) target needs **4 s**.
+- A camera track must last **1.5 s** before it can alert; a single-camera (bearing-only) target needs **10 s**.
 - Bird check: wing-beat wobble of the blob's area, judged by the camera with the **largest** view, only when the object is ≥ 10 px and has ≥ 30 samples. Needs **~2 s of consistent evidence** to auto-close an alert.
 - Ghost targets (rays from different objects that happen to cross) are suppressed by requiring **every pair** of cameras in a group to agree, preferring 3-camera agreement. A target that would have to move faster than 120 m/s is split into a new one.
 - A fused target must exist for 1 s before it can alert; an object big enough to show wing-beats waits for the bird check first. Below about 7.5 frames/s that check can't run: there, an alert needs 5+ looks, a hit in most frames and 0.5+ mean confidence instead, and the console says so.

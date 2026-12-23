@@ -64,6 +64,7 @@ class Fuser:
     def _score(self, R, ks):
         """Normalised worst pairwise gap for a candidate group, or None if any pair disagrees."""
         worst = 0.0
+        if not all(getattr(self.cams[k[0]], "placed", True) for k in ks): return None      # position unknown: no 3D
         for i in range(len(ks)):
             for j in range(i + 1, len(ks)):
                 r = self._ok(R[ks[i]], R[ks[j]])
@@ -106,6 +107,7 @@ class Fuser:
             _, c, d = R[k]; tid = None
             for gid, ks in groups.items():
                 T = self.targets[gid]
+                if not getattr(self.cams[k[0]], "placed", True): break
                 if not T.hist or any(m[0] == k[0] for m in ks): continue
                 p = T.hist[-1][1]; v = p - c; along = v @ d
                 if along > 0 and np.linalg.norm(v - along * d) < max(self.max_gap, 0.01 * along): tid = gid; break
@@ -139,7 +141,7 @@ class Fuser:
                 p = triangulate([(R[k][1], R[k][2]) for k in ks])
                 if p[2] >= 0: T.hist.append((t, p))
             T.bearing_only = len({k[0] for k in ks}) < 2
-            T.current = ks; T.last_t = t; T.rays = {k: R[k][2] for k in ks}; T.ray_from = {k: R[k][1] for k in ks}
+            T.current = ks; T.last_t = t; T.rays = {k: R[k][2] for k in ks}; T.ray_from = {k: R[k][1] for k in ks if getattr(self.cams[k[0]], "placed", True)}
         return groups
 
     def _new(self):

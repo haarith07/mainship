@@ -9,6 +9,9 @@ def test_setup_makes_site_and_admin(tmp_path):
     cfg = yaml.safe_load(open(site))
     assert "CHANGE-ME" not in cfg["remote_id"]["key"] and len(cfg["remote_id"]["key"]) >= 30
     assert cfg["detector"]["det"].endswith("m/det_rfdetr_v01_final.pth")
+    assert cfg["cameras"] == [] and "outputs" not in cfg and "flight_data" not in cfg and "remote_id" in cfg     # nothing made up is contacted
+    from mainship.cameras import add_to_site, camera_entry; from mainship.engine import Engine
+    add_to_site(site, camera_entry("gate", "rtsp://10.0.0.5/1", 640, 480)); assert [c.id for c in Engine(site).cams] == ["gate"]
     u = yaml.safe_load(open(tmp_path / "s" / "users.yaml"))["users"]["ops"]
     assert u["role"] == "admin" and u.get("totp")
 

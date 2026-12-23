@@ -2,6 +2,8 @@
   python -m mainship run   <site.yaml> [--port 8000]   live system + console at http://localhost:8000
   python -m mainship eval  <site dir>                   score a synthetic site against ground truth
   python -m mainship adduser <name> --role operator     add a console login (users file next to the site file)
+  python -m mainship find-cameras                       list the ONVIF cameras on this network
+  python -m mainship add-camera <site.yaml> --host 192.168.1.20 --user admin     connect a camera and add it to the site
   python -m mainship check <site.yaml> [--cert --key]   pre-flight health check (cameras, models, receivers, logins, TLS, clock)
   python -m mainship test-outputs <site.yaml>          send one TEST detection to each output (TAK, MQTT, webhook, XProtect)
 """
@@ -22,7 +24,18 @@ def main():
     c.add_argument("--cam-timeout", type=float, default=8.0)
     t = sub.add_parser("test-outputs", help="send one clearly-marked TEST detection to each output")
     t.add_argument("config"); t.add_argument("--kinds", nargs="*", default=None, help="only these kinds (sapient, onvif are opt-in)")
+    f = sub.add_parser("find-cameras", help="list ONVIF cameras on this network"); f.add_argument("--seconds", type=float, default=4.0)
+    n = sub.add_parser("add-camera", help="test a camera and add it to the site file")
+    n.add_argument("config"); n.add_argument("--name", default=None, help="what to call it, e.g. north_gate")
+    n.add_argument("--host", help="the camera's address (ONVIF, or with --make)"); n.add_argument("--user", default=None)
+    n.add_argument("--make", default=None, help="for cameras without ONVIF: hikvision, dahua, axis, reolink, tapo ...")
+    n.add_argument("--channel", type=int, default=1, help="camera number on a recorder (NVR/DVR)")
+    n.add_argument("--url", default=None, help="a stream address, or a webcam number (0)")
+    n.add_argument("--onvif-url", default=None, help="ONVIF address if it is not http://<host>/onvif/device_service")
     a = ap.parse_args()
+    if a.cmd in ("find-cameras", "add-camera"):
+        from . import camera_cli
+        sys.exit(camera_cli.find(a.seconds) if a.cmd == "find-cameras" else camera_cli.add(a))
     if a.cmd == "test-outputs":
         from .testout import run as test_outputs
         sys.exit(test_outputs(a.config, a.kinds))
