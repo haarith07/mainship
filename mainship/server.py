@@ -1,5 +1,5 @@
 """HTTP + WebSocket API, login, and the operator console."""
-import asyncio, hmac, json, os, re, threading, urllib.parse
+import asyncio, hmac, json, os, re, threading, urllib.parse, time
 import cv2
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request, Depends
 from fastapi.responses import FileResponse, Response, StreamingResponse, JSONResponse, RedirectResponse
@@ -141,7 +141,7 @@ def create_app(engine):
         return w
     @app.get("/api/cameras/{cid}.jpg")
     def frame(cid: str):
-        w = worker(cid)
+        w = worker(cid); w.watched = time.monotonic()
         if w.jpeg is None: raise HTTPException(404)
         return Response(w.jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
     @app.get("/api/cameras/{cid}/full.jpg")
@@ -155,8 +155,9 @@ def create_app(engine):
         w = worker(cid)
         async def gen():
             while True:
+                w.watched = time.monotonic()
                 if w.jpeg: yield b"--f\r\nContent-Type: image/jpeg\r\n\r\n" + w.jpeg + b"\r\n"
-                await asyncio.sleep(0.25)
+                await asyncio.sleep(0.1)
         return StreamingResponse(gen(), media_type="multipart/x-mixed-replace; boundary=f")
 
     # ---------- find and add cameras (admin only: it makes this machine open network connections) ----------

@@ -44,7 +44,7 @@ class OneAtATime:
         self.turns.take(weight)
         try:
             if latest is not None: frame, only = latest()
-            return self.det(frame, only)
+            t = time.monotonic(); r = self.det(frame, only); self.took = time.monotonic() - t; return r
         finally: self.turns.give()
 
 def make_detector(cfg):
@@ -87,7 +87,7 @@ class CameraWorker(threading.Thread):
         # frame; with clock: video, tracking runs on the video's own time. For demos and recordings, not live sites.
         self.cam, self.source, self.det_cfg, self.clock, self.loop, self.every = cam, source, det_cfg, clock, loop, every
         self.speed = float(speed)
-        self.tracker = Tracker(); self.lock = threading.Lock(); self.snapshot = {}; self.jpeg = None; self.last_frame = None
+        self.tracker = Tracker(); self.lock = threading.Lock(); self.snapshot = {}; self.jpeg = None; self.last_frame = None; self.alerting = set(); self.watched = 0.0; self._own_picture = False
         self.status = dict(state="starting", fps=0.0, dets=0); self.stop = False; self.t = 0.0
 
     def run(self):
@@ -100,7 +100,7 @@ class CameraWorker(threading.Thread):
     def _run_live(self, det):
         """Newest frame only; a lost camera is retried for as long as mainship runs."""
         src = LiveSource(self.source); src.start(); n = 0
-        look = self._looker(det)
+        look = self._looker(det); self._own_picture = True; threading.Thread(target=self._show, args=(src,), daemon=True).start()
         while not self.stop:
             got = src.read(after=n, timeout=1.0)
             self.status.update(state=src.state, reconnects=src.reconnects)
@@ -116,14 +116,14 @@ class CameraWorker(threading.Thread):
                 look.watch(frame); near = self._followed(t)
                 if not look.due(t, near):
                     self.last_frame = frame                    # nothing moves, nothing followed: leave the detector to others
-                    if time.monotonic() - self._last_prev > 0.25: self._preview(frame, {}); self._last_prev = time.monotonic()
                     self.status["delay_s"] = 0.0; continue
+                looked = []
                 def latest():
                     nonlocal n, t, frame
                     new = src.read(after=n, timeout=0)
                     if new is not None: self.status["skipped"] = self.status.get("skipped", 0) + new[0] - n - 1; n, t, frame = new; look.watch(frame)
-                    return frame, look.pick(t, self._followed(t))
-                dets = det(frame, weight=3.0 if near else 1.0 if look.moving else 0.2, latest=latest); self.t = t
+                    parts = look.pick(t, self._followed(t)); looked.append(len(parts)); return frame, parts
+                dets = det(frame, weight=3.0 if near else 1.0 if look.moving else 0.2, latest=latest); self.t = t; look.took(det.took, looked[0])
                 self._process(dets, frame, t)
             self.status["delay_s"] = round(time.monotonic() - t, 2)
         src.close()
@@ -178,16 +178,30 @@ class CameraWorker(threading.Thread):
         with self.lock: self.snapshot = snap
         self.status.update(dets=len(dets), slow=self.tracker.interval * FLAP_MIN_SAMPLES > FLAP_WINDOW_S); now = time.monotonic()
         if now - self._tp > 1: self.status["fps"] = round(self._n / (now - self._tp), 1); self._n = 0; self._tp = now
-        if now - self._last_prev > 0.25: self._preview(frame, snap); self._last_prev = now
+        if not self._own_picture and now - self._last_prev > 0.25: self._preview(frame, snap); self._last_prev = now
+
+    def _show(self, src):
+        """The console's live picture: drawn from the camera itself, so it stays smooth however slow the detector is."""
+        n = 0
+        while not self.stop:
+            got = src.read(after=n, timeout=1.0)
+            if got is None: continue
+            n = got[0]
+            with self.lock: snap = dict(self.snapshot)
+            self._preview(got[2], snap)
+            time.sleep(0.08 if time.monotonic() - self.watched < 3 else 0.5)
 
     def _preview(self, frame, snap):
-        im = frame.copy()
+        # red = an open alert, amber = looks like a drone but not long enough yet, thin grey = still checking or ruled out
+        k = 640 / frame.shape[1]; im = cv2.resize(frame, (640, int(frame.shape[0] * k)), interpolation=cv2.INTER_AREA)
         for tid, (_, d, a, trail) in snap.items():
-            col = (82, 82, 224) if a["confirmed"] else (58, 163, 232) if a["pattern"].startswith(("flap", "class")) else (170, 170, 170)
-            if len(trail) > 1 and self.tracker.interval < 0.25: cv2.polylines(im, [np.array(trail, np.int32)], False, col, 2, cv2.LINE_AA)
-            x0, y0, x1, y1 = map(int, d.xyxy()); cv2.rectangle(im, (x0 - 6, y0 - 6), (x1 + 6, y1 + 6), col, 2)
-            cv2.putText(im, f"{tid} {a['type'] if a['type'] not in ('unknown',) else ''} {a['pattern'].split(' (')[0]}", (x0 - 6, max(16, y0 - 12)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, col, 2, cv2.LINE_AA)
-        s = 640 / im.shape[1]; im = cv2.resize(im, (640, int(im.shape[0] * s)))
+            red = tid in self.alerting; amber = not red and a["confirmed"]; p = a["pattern"].split(" (")[0]
+            col = (82, 82, 224) if red else (58, 163, 232) if amber else (170, 170, 170); w = 2 if red or amber else 1
+            text = f"DRONE {a['type'] if a['type'] not in ('unknown', 'drone', 'not_drone') else ''}".strip() if red else "possible drone" if amber else \
+                   "bird" if p.startswith("flapping") else p[12:] if p.startswith("classifier: ") else "checking"
+            if red and len(trail) > 1 and self.tracker.interval < 0.25: cv2.polylines(im, [(np.array(trail) * k).astype(np.int32)], False, col, 1, cv2.LINE_AA)
+            x0, y0, x1, y1 = (int(v * k) for v in d.xyxy()); cv2.rectangle(im, (x0 - 4, y0 - 4), (x1 + 4, y1 + 4), col, w)
+            cv2.putText(im, text, (max(2, x0 - 4), max(14, y0 - 9)), cv2.FONT_HERSHEY_SIMPLEX, 0.5 if w == 2 else 0.4, col, w, cv2.LINE_AA)
         ok, buf = cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 70])
         if ok: self.jpeg = buf.tobytes()
 
@@ -248,6 +262,8 @@ class Engine:
             self.alerts.update(t, self.fuser.targets, analyses)
             for T in self.fuser.targets.values():
                 if T.hist and T.hist[-1][0] == t: self.store.point(T.id, t, T.hist[-1][1])
+            hot = {k for T in self.fuser.targets.values() if self.alerts.alerts.get(self.alerts.by_target.get(T.id), {}).get("status") == "open" for k in T.current}
+            for w in self.workers: w.alerting = {tid for cam, tid in hot if cam == w.cam.id}
             st = self._state(t, cam_tracks); st["outputs"] = self.outputs.status()
             with self.lock: self.state = st
             self.outputs.publish(st)

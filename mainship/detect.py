@@ -134,18 +134,28 @@ def load_rfdetr(weights=None, size="medium"):
         pass
     return cls(pretrain_weights=weights, **kw)
 
+def fast_copy(det):
+    """rfdetr's prediction-only copy of the model (made for Apple and other chips), if it is there and gives the same answers."""
+    try:
+        fast = det.inference(compile=False); from PIL import Image
+        im = Image.fromarray(cv2.resize(np.random.default_rng(0).integers(0, 255, (18, 32, 3), np.uint8), (640, 360), interpolation=cv2.INTER_CUBIC))
+        a, b = (sorted(np.asarray(m.predict([im, im], threshold=0.01)[1].confidence, float).tolist(), reverse=True)[:20] for m in (det, fast))
+        if len(a) == len(b) and np.allclose(a, b, atol=0.02): return fast
+    except Exception: pass                                     # older rfdetr, or something this chip can't do: the plain model works everywhere
+    return det
+
 class RFDETRDetector(TiledDetector):
     """RF-DETR backend — the commercial-safe default (Apache 2.0, no copyleft)."""
     name = "rfdetr"
     def __init__(self, det_path, size="medium", cls_path=None, imgsz=640, conf=0.15, tiled=True, batch=8):
         super().__init__(cls_path, imgsz, conf, tiled)
-        self.det = load_rfdetr(det_path, size); self.batch = batch
+        self.det = load_rfdetr(det_path, size); self.batch = batch; self.fast = fast_copy(self.det)
     def _predict(self, images):
         from PIL import Image
         pil = [Image.fromarray(np.ascontiguousarray(i[..., ::-1])) for i in images]   # BGR -> RGB
         out = []
         for k in range(0, len(pil), self.batch):
-            r = self.det.predict(pil[k:k + self.batch], threshold=self.conf)
+            r = getattr(self, "fast", self.det).predict(pil[k:k + self.batch], threshold=self.conf)
             for d in (r if isinstance(r, list) else [r]):
                 out.append(np.column_stack([np.asarray(d.xyxy, float).reshape(-1, 4), np.asarray(d.confidence, float).reshape(-1)]) if len(d) else np.zeros((0, 5)))
         return out

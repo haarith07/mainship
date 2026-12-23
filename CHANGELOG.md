@@ -27,6 +27,9 @@
 - Pre-flight `check` covers every output; the console header shows each output's health.
 
 ### Fixed
+- **Slow and jerky on laptops.** The live picture is now drawn straight from the camera instead of waiting for the detector, and slow
+  computers check fewer parts of the picture per look. One 720p camera on 2 processor cores: 0.3 to 12 picture updates/s, 0.29 to 0.65 looks/s.
+- **Background shown as drones.** A red box now means an open alert. Amber is a possible drone, thin grey is still being checked.
 - **Missed alerts on slow computers.** Below about 7.5 frames/s per camera the wing-beat check never got enough frames,
   so objects over 10 px never alerted. Steady, confident detections now stand in for it, and the console says so.
   On 94 held-out Halmstad clips at 2 frames/s: 37/38 drone clips confirmed (was 1/38), 0/56 bird, plane and helicopter clips.
