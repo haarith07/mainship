@@ -57,73 +57,69 @@ canvas{position:absolute;inset:0;width:100%;height:100%}
 </style></head><body>
 <div id="boot" aria-hidden="true"><canvas></canvas></div>
 <script>
-/* Opening screen: a closed eye types itself in, in big bright code characters, opens, looks around, and the view pushes into its pupil, where a
-   drone is found. The pupil fills the screen, the logo draws itself and moves to its place in the console's top bar.
-   Decoration only, so it always gives way: 6.6 s the first time and 1.6 s after that, any key or tap ends it, once per browser session, never for people who ask for
+/* Opening screen: an eye drawn in code characters opens, follows a drone across, locks on, and its pupil fills the screen. The logo then draws
+   itself and moves to its place in the console's top bar.
+   Decoration only, so it always gives way: 7.7 s the first time and 1.7 s after that, any key or tap ends it, once per browser session, never for people who ask for
    less motion, and it is gone at once if an alert is already open. */
 (function(){
-const el=document.getElementById('boot'),cv=el.firstChild,g=cv.getContext('2d'),END=6.6;let over=false,t0=0,W,H,cw,ch,N,M,fs;
+const el=document.getElementById('boot'),cv=el.firstChild,g=cv.getContext('2d'),END=4.6;let over=false,t0=0,W,H,cw,ch,N,M,fs;
 const home=()=>document.querySelector('header .logo'),show=v=>{const h=home();if(h)h.style.visibility=v?'':'hidden'};
 const end=()=>{if(over)return;over=true;show(true);el.style.opacity=0;setTimeout(()=>el.remove(),350)};
 const LOGO='M512 512 C512 330 330 330 330 512 C330 694 512 694 512 512 C512 330 694 330 694 512 C694 694 512 694 512 512',shape=new Path2D(LOGO),LEN=(()=>{const n=document.createElementNS('http://www.w3.org/2000/svg','path');n.setAttribute('d',LOGO);return n.getTotalLength()})();
 let seen=false,brief=false;try{seen=sessionStorage.getItem('boot');sessionStorage.setItem('boot','1');brief=!!localStorage.getItem('ms-boot');localStorage.setItem('ms-boot','1')}catch(e){}
-const FROM=brief?4.95:0;                                           /* after the first time ever: just the logo, 1.6 s */
+/* seconds on the clock -> place in the animation: the eye takes its time, then the end is quick. After the first time ever: just the logo */
+const PACE=[[0,.2],[.8,.6],[1.1,.75],[3.5,2.12],[3.85,2.35],[4.75,2.56],[5.3,3.05],[6,3.6],[7,3.95],[7.7,4.6]],LAST=brief?1.7:7.7;
+const pace=s=>{if(brief)return 2.95+s;for(let i=1;i<PACE.length;i++){const[a,x]=PACE[i-1],[b,y]=PACE[i];if(s<=b)return x+(y-x)*(s-a)/(b-a)}return END};
 if(seen||matchMedia('(prefers-reduced-motion: reduce)').matches){over=true;el.remove();return}
 const film=window.__bootStep;                                       /* filming and tests set the clock themselves */
 film||fetch('/api/state').then(r=>r.json()).then(s=>{if((s.targets||[]).some(x=>x.alert))end()}).catch(()=>{});
-addEventListener('keydown',end,{once:true});el.addEventListener('pointerdown',end);film||setTimeout(end,(END-FROM)*1000+400);
+addEventListener('keydown',end,{once:true});el.addEventListener('pointerdown',end);film||setTimeout(end,LAST*1000+400);
 const RAMP=" .'`,:;i!l|(/tfjrxnvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@",clamp=(x,a=0,b=1)=>x<a?a:x>b?b:x,ease=(a,b,t)=>{t=clamp((t-a)/(b-a));return t*t*(3-2*t)};
 const hash=(x,y)=>{const s=Math.sin(x*127.1+y*311.7)*43758.5453;return s-Math.floor(s)};
 function size(){const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0);
-  cw=Math.max(6.2,Math.min(15,W/108));fs=cw/.602;ch=fs*1.2;N=Math.ceil(W/cw);M=Math.ceil(H/ch)}
+  cw=Math.max(4,Math.min(9,W/150));fs=cw/.6;ch=fs*1.02;N=Math.ceil(W/cw);M=Math.ceil(H/ch)}
 size();addEventListener('resize',size);
-const isDrone=(x,y,s,h)=>{x=Math.abs(x)/s;y/=s;h/=s;const row=(a,m)=>Math.abs(y-a)<=Math.max(m,h);return(x<.36&&row(.05,.16))||(x<1.05&&row(-.1,.08))||(x>.5&&x<1.5&&row(-.1-Math.max(.26,h*2),.05))||(x>.3&&x<.46&&row(.05+Math.max(.26,h*2),.08))};
-const SKIN=['#232a3f','#36415f','#4d5b82','#6577a6','#8a9dd0'],IRIS=['#1c2a78','#2f49c9','#4d6bff','#7f97ff','#c3cfff'],tone=(p,b)=>p[clamp(Math.floor(b*5),0,4)];
+/* where the drone is, in eye units (the eye is 2 wide) */
+const drone=t=>{const k=ease(.75,2.15,t);return[-1.75+2.25*k,-.74+.1*Math.sin(k*5),.2]};
+const isDrone=(x,y,s)=>{x=Math.abs(x)/s;y/=s;return(x<.34&&Math.abs(y)<.17)||(x<1.05&&Math.abs(y+.1)<.07)||(x>.55&&x<1.5&&Math.abs(y+.36)<.06)||(Math.abs(x-1.02)<.08&&y>-.38&&y<0)||(Math.abs(x-.4)<.06&&y>.1&&y<.45)};
 function draw(t){
-  if(brief||t>5.2)return logo(t);
-  g.fillStyle='#0b0b0c';g.fillRect(0,0,W,H);g.font='700 '+fs+'px ui-monospace,"SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace';g.textBaseline='middle';
-  const push=ease(2.9,4.5,t),gone=ease(4.65,5.05,t),S=Math.min(W*.54,H*.92)*(1+.03*t)*(1+1.75*push),X=W/2,Y=H*(.53-.03*push),cell=1/S,hc=ch*cell/2;
-  const open=ease(.95,1.75,t)*(1-.96*Math.max(0,1-Math.abs(t-2.72)/.09)),ix=-.2*ease(1.8,2.0,t)+.4*ease(2.25,2.45,t)-.2*ease(2.66,2.8,t),iy=.02-.03*ease(1.8,2.0,t)+.03*ease(2.25,2.45,t);
-  const R=.335,P=.125-.02*ease(1.3,1.9,t)+.004*Math.sin(t*5)+.05*push+gone*gone*.75,tick=Math.floor(t*12),found=ease(3.75,4.15,t)*(1-ease(4.6,4.75,t)),ds=.056;
-  for(let r=0;r<M;r++){let run='',col='',sx=0;const flush=()=>{if(run.trim()){g.fillStyle=col;g.fillText(run,sx,(r+.5)*ch)}run=''};
+  if(t>3.2)return logo(t);
+  if(brief){g.fillStyle='#0b0b0c';g.fillRect(0,0,W,H);return logo(t)}
+  g.fillStyle='#0b0b0c';g.fillRect(0,0,W,H);g.font=fs+'px ui-monospace,"SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace';g.textBaseline='top';
+  const S=Math.min(W*.47,H*.52),X=W/2,Y=H*.57,open=ease(.05,.6,t)*(1-.92*Math.max(0,1-Math.abs(t-.72)/.07)),[dx,dy,ds]=drone(t),near=ease(.7,.95,t);
+  const ix=clamp(dx*.36,-.42,.42)*near,iy=clamp(dy*.2,-.2,.2)*near,zoom=ease(2.55,3.05,t),R=.4,P=.15+.03*Math.sin(t*9)-.03*ease(2.1,2.3,t)+zoom*zoom*3.2,cell=1/S,tick=Math.floor(t*14);
+  for(let r=0;r<M;r++){let run='',col='',sx=0;const flush=()=>{if(run.trim()){g.fillStyle=col;g.fillText(run,sx,r*ch)}run=''};
     for(let c=0;c<N;c++){
-      const x=((c+.5)*cw-X)*cell,y=((r+.5)*ch-Y)*cell,q=Math.max(0,1-x*x*.9),shut=.2*q+.02,up=shut+(-.43*Math.pow(q,.72)-shut)*open,lo=shut+(.31*Math.pow(q,.85)-shut)*Math.min(1,open*1.6);
-      const ex=x-ix,ey=y-iy,d=Math.hypot(ex,ey);let b=0,k='';
-      if(q>0&&y>up&&y<lo&&open>.02){
-        if(d<P){b=push*.17*(hash(c,r+tick*.01)>.5)*(1-gone);k='#24368f';
-          if(found>.02&&isDrone(ex,ey,ds,hc)){b=found;k='#ffffff'}}
-        else if(d<R){const a=Math.atan2(ey,ex),f=.5+.5*Math.sin(a*30+Math.sin(d*46)*1.6),m=(d-P)/(R-P);b=m>.86?.2:clamp(.92-.55*Math.abs(m-.3)+.34*(f-.5),.22,1);k=tone(IRIS,m>.86?0:b*(1.08-.35*m))}
-        else{const e=Math.abs(x);b=clamp(1.02-.55*Math.pow(e,2.6)-.3*clamp(1-(d-R)/.06),.3,1);k=b>.72?'#ffffff':b>.52?'#c9d1ea':'#8b97b8'}
-        const w=.062*(1-ease(3.3,3.75,t));if(d<R&&w>.004&&Math.abs(ex-.085)<w&&Math.abs(ey+.09)<w){b=1;k='#ffffff'}                    /* a window's reflection */
-        b*=clamp((y-up)/.12,.35,1)}
-      else{
-        const above=up-y,below=y-lo,fan=Math.floor((x*(above>0?1-.55*clamp(above/.2):1))/cell/cw/2+500)%2;
-        if(q>0&&above>=0&&above<.045)b=0;                                                                     /* the lid's own edge */
-        else if(q>0&&above>=0&&above<.045+.13*Math.sqrt(q)){b=fan?.42:0;k='#55638a'}                            /* lashes: every other character missing */
-        else if(q>0&&below>=0&&below<.075*Math.sqrt(q)){b=fan?.5:.0;k='#8a9dd0'}
-        else{const fold=Math.abs(above-.27*Math.sqrt(q)-.02);
-          b=.7+.2*Math.exp(-(x*x*2+Math.pow(above-.42+.2*open,2)*9))-.22*clamp(Math.abs(x)-.55)+.1*Math.exp(-Math.pow(below-.2,2)*30)-.1*clamp(below-.25)*2;
-          if(q>0&&above>0)b*=1-.75*open*Math.exp(-fold*fold*900);b+=.12*(hash(c,r)-.5);k=tone(SKIN,b*1.02)}}
-      /* typed in: every character settles at its own moment, rows from the lid outwards */
-      const born=.12+.5*hash(r,7)+.25*hash(c,r)+.12*Math.abs(y),on=clamp((t-born)/.22);if(on<1){b*=on;if(on>0&&on<.7)b=Math.max(b,.12);k=on<.5?'#36415f':k}
-      if(gone>0&&d>=P)b*=1-ease(.45,.95,gone);
-      let i=Math.round(clamp(b)*(RAMP.length-1));if(i>3&&k)i=clamp(i+Math.floor((hash(c+tick*(hash(c,r)>.93),r+3)-.5)*7),2,RAMP.length-1);const ch1=RAMP[i];
-      if(k!==col){flush();col=k;sx=c*cw}run+=ch1}
+      const x=((c+.5)*cw-X)*cell,y=((r+.5)*ch-Y)*cell,q=1-x*x*.98;let b=0,k='#6d6a68';
+      const up=q>0?-.56*Math.pow(q,.72)*open:0,lo=q>0?.44*Math.pow(q,.85)*open:0,inside=q>0&&y>up&&y<lo;
+      if(inside){const ex=x-ix,ey=y-iy,d=Math.hypot(ex,ey);
+        if(d<P){b=0;if(zoom<.05&&Math.hypot(ex+.055,ey+.06)<.045){b=1;k='#ffffff'}}
+        else if(d<R){const a=Math.atan2(ey,ex),f=.5+.5*Math.sin(a*34+Math.sin(d*40)*1.5);b=.28+.55*f*(1-Math.abs(d-.26)/.2)+.12;if(d>R-.04)b*=.35;k=d<P+.07?'#b9c6ff':f>.55?'#6f8bff':'#3d57d8';if(Math.hypot(ex+.15,ey+.16)<.06){b=1;k='#ffffff'}}
+        else{b=.97-.5*Math.pow(Math.abs(x),3);k=b>.75?'#ececec':'#a9a7a5'}
+        b*=clamp((y-up)/.13,.18,1)}
+      else{const e=q>0?Math.min(Math.abs(y-up),Math.abs(y-lo)):9,rad=Math.hypot(x*.8,y*1.15);
+        if(q>0&&y<=up&&up-y<.1*open+.02){b=.04;k='#3a3836'}                                             /* lashes: a dark edge */
+        else{b=(.58-.3*rad)+.16*Math.sin(y*26+x*x*5)*Math.exp(-e*3.2)+.07*(hash(c,r)-.5);k=b>.36?'#8f7d72':b>.22?'#5e544e':'#393532'}
+        b*=ease(0,.35,t)}
+      if(zoom>0&&!inside)b*=1-ease(0,.55,zoom);if(zoom>0)b*=1-ease(.75,1,zoom);
+      if(t>.7&&zoom<.4&&isDrone(x-dx,y-dy,ds)){b=1;k='#ffffff'}else if(t>.7&&zoom<.4&&isDrone((x-dx)*.85,(y-dy)*.85,ds))b*=.15;
+      let i=Math.round(clamp(b)*(RAMP.length-1));if(i>3&&i<RAMP.length-2)i+=Math.floor((hash(c+tick*(hash(c,r)>.86),r)-.5)*5);const s=RAMP[clamp(i,0,RAMP.length-1)];
+      if(k!==col){flush();col=k;sx=c*cw}run+=s}
     flush()}
-  if(found>.02){const s1=ds*S*(3.1-1.1*ease(4.0,4.25,t)),x=X+ix*S,y=Y+iy*S-ds*S*.05,l=s1*.28,h=s1*.55;g.strokeStyle='#e05252';g.globalAlpha=ease(4.0,4.2,t)*(1-ease(4.6,4.75,t));g.lineWidth=Math.max(2,cw*.22);g.beginPath();
-    for(const[a,b]of[[-1,-1],[1,-1],[1,1],[-1,1]]){g.moveTo(x+a*s1,y+b*h-b*l);g.lineTo(x+a*s1,y+b*h);g.lineTo(x+a*s1-a*l,y+b*h)}g.stroke();g.globalAlpha=1}
+  if(t>2.1&&zoom<.35){const q=ease(2.1,2.35,t),s=ds*S*(2.9-1.0*q),x=X+dx*S,y=Y+dy*S,l=s*.3,h=s*.5;g.strokeStyle='#e05252';g.globalAlpha=q*(1-zoom/.35);g.lineWidth=2;g.beginPath();
+    for(const[a,b]of[[-1,-1],[1,-1],[1,1],[-1,1]]){g.moveTo(x+a*s,y+b*h-b*l);g.lineTo(x+a*s,y+b*h);g.lineTo(x+a*s-a*l,y+b*h)}g.stroke();g.globalAlpha=1}
   logo(t)}
 /* the mark is drawn in one stroke, the name follows, then both shrink onto the console's own logo while the console appears behind them */
 function logo(t){
-  const draws=ease(4.95,5.55,t),name=ease(5.3,5.6,t),go=ease(5.95,6.5,t);if(!draws)return;
-  if(t>5.2){g.clearRect(0,0,W,H);el.style.background='transparent';g.globalAlpha=1-ease(6.2,6.55,t);g.fillStyle='#0b0b0c';g.fillRect(0,0,W,H);g.globalAlpha=1}
+  const draws=ease(2.95,3.55,t),name=ease(3.3,3.6,t),go=ease(3.95,4.5,t);if(!draws)return;
+  if(t>3.2){g.clearRect(0,0,W,H);el.style.background='transparent';g.globalAlpha=1-ease(4.2,4.55,t);g.fillStyle='#0b0b0c';g.fillRect(0,0,W,H);g.globalAlpha=1}
   const h=home(),b=h&&h.getBoundingClientRect(),w=b&&b.width||100,k0=Math.min(3.4,W*.62/w),k=k0+(1-k0)*go,x=(W-w*k0)/2*(1-go)+(b?b.left:16)*go,y=H/2*(1-go)+(b?b.top+b.height/2:24)*go;
-  const ink=go>.5&&document.documentElement.classList.contains('light')?'#17171a':'#ececec';if(t>5.2)show(false);
+  const ink=go>.5&&document.documentElement.classList.contains('light')?'#17171a':'#ececec';if(t>3.2)show(false);
   g.save();g.translate(x,y);g.scale(k,k);g.save();g.translate(0,-10);g.scale(20/664,20/664);g.translate(-180,-180);g.translate(512,512);g.scale(1.5,1.5);g.translate(-512,-512);
   g.strokeStyle=ink;g.lineWidth=70;g.lineCap='round';if(draws<1)g.setLineDash([LEN*draws,LEN*2]);g.stroke(shape);g.restore();
   g.globalAlpha=name;g.fillStyle=ink;g.textAlign='left';g.textBaseline='middle';if('letterSpacing'in g)g.letterSpacing='-0.32px';g.font='500 16px "Helvetica Neue",Helvetica,Arial,sans-serif';g.fillText('mainship',28,.5);if('letterSpacing'in g)g.letterSpacing='0px';g.restore();g.globalAlpha=1}
 if(film){window.__boot={draw,end};return}
-(function f(n){if(over)return;t0=t0||n;const t=FROM+(n-t0)/1000;draw(t);t<END?requestAnimationFrame(f):end()})(performance.now());
+(function f(n){if(over)return;t0=t0||n;const s=(n-t0)/1000;draw(pace(s));s<LAST?requestAnimationFrame(f):end()})(performance.now());
 })();
 </script>
 

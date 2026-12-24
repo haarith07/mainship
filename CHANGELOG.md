@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- New opening screen: an eye drawn in code characters follows a drone, locks on, and turns into the logo. 7.7 s the first time, 1.7 s after that.
+
 ## 0.1.1 (24 December 2026)
 
 Same detector as 0.1.0. Everything around it is easier to run.
