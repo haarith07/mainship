@@ -181,6 +181,7 @@ function draw(){
 }
 const f=(v,u='')=>v==null?'—':v+u;
 function eta(k){if(!k||!k.vel)return null;const p=k.pos,v=k.vel,d=Math.hypot(p[0],p[1]);const close=-(p[0]*v[0]+p[1]*v[1])/Math.max(d,1);return close>2?Math.round(d/close):null}
+function sky(){const p=S.targets.filter(t=>t.possible&&t.live);return p.length?`<span style="color:var(--amber)">Possible drone on ${[...new Set(p.flatMap(t=>t.cameras))].join(', ')}: checking.</span>`:'Sky clear.'}
 function cards(){
   if(!S)return;const order={alert:0,track:1,ok:2,lost:3,dis:4,known:5,rej:6};
   const T=[...S.targets].filter(t=>t.alert||t.verdict.confirmed||t.verdict.rejected||(t.trail&&t.trail.length>10)).sort((a,b)=>order[st(a)]-order[st(b)]||b.id-a.id);
@@ -208,7 +209,7 @@ function cards(){
     else if(s==='ok'||s==='dis')h+=`<div class="note">Operator: ${s==='ok'?'confirmed threat':'dismissed'}${t.alert.by?' · '+t.alert.by:''}</div>`;
     h+='</div>'}
   if(nRej)h+=`<div class="empty">+ ${nRej} more rejected (clouds, birds, noise)</div>`;
-  $('cards').innerHTML=h||`<div class="empty">${!S.cameras.length?'No cameras yet, so nothing is being watched.':S.cameras.some(c=>c.state==='live')?'Sky clear.':'No camera is live, so nothing is being watched.'}</div>`;
+  $('cards').innerHTML=h||`<div class="empty">${!S.cameras.length?'No cameras yet, so nothing is being watched.':S.cameras.some(c=>c.state==='live')?sky():'No camera is live, so nothing is being watched.'}</div>`;
   $('nA').textContent=S.counts.alerts;$('nK').textContent=S.counts.known||0;
   const F=S.feeds||{},fd=F.flight_data,ri=F.remote_id;
   const OUT={mqtt:'MQTT',webhook:'WEBHOOK',jsonl:'LOG',cot:'TAK',milestone:'XPROTECT',onvif:'ONVIF',sapient:'SAPIENT'};

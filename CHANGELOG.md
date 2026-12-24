@@ -3,6 +3,8 @@
 ## Unreleased
 
 - New opening screen: an eye drawn in code characters follows a drone, locks on, and turns into the logo. 7.7 s the first time, 1.7 s after that.
+- The console says "Possible drone on <camera>: checking" while it is still deciding, instead of "Sky clear".
+- The ALERTS number counts every open alert. It could drop to 0 while an alert was still waiting for an answer.
 
 ## 0.1.1 (24 December 2026)
 

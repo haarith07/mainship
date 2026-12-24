@@ -333,6 +333,7 @@ class Engine:
             item["boxes"] = boxes
             item["aircraft"] = getattr(T, "aircraft", None); item["remote_id"] = getattr(T, "remote_id", None); item["rid_state"] = getattr(T, "rid_state", None)
             aid = self.alerts.by_target.get(T.id)
+            if not aid and not v["rejected"] and any(self.analyses.get(k, {}).get("confirmed") for k in T.current): item["possible"] = True      # amber in the picture: looks like a drone, not long enough for an alert
             if aid and self.alerts.alerts[aid]["target"] != T.id: continue     # an older piece of a re-linked object
             if aid: item["alert"] = {k: v for k, v in self.alerts.alerts[aid].items() if k != "path"}   # path: internal, numpy
             targets.append(item)
@@ -342,7 +343,7 @@ class Engine:
         fs = dict(flight_data=self.flights.status(t) if self.flights else None, remote_id=self.rid.status(t) if self.rid else None)
         return dict(t=round(t, 2), site=self.site, cameras=cams, targets=targets, aircraft=air, remote_ids=rids, feeds=fs,
                     counts=dict(known=sum(1 for x in targets if x.get("aircraft")),
-                                alerts=sum(1 for x in targets if x.get("alert", {}).get("status") == "open" and x["verdict"]["confirmed"]),
+                                alerts=sum(1 for x in targets if x.get("alert", {}).get("status") == "open" and x["alert"].get("decision") != "dismiss"),      # every open card counts, also while the drone is briefly out of sight
                                 tracking=sum(1 for x in targets if not x.get("alert") and not x["verdict"]["rejected"] and len(x.get("trail", [])) > 10),
                                 rejected=sum(1 for x in targets if x["verdict"]["rejected"])))
 
