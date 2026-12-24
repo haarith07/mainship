@@ -174,7 +174,10 @@ def test_sapient_session_end_to_end():
 def test_sapient_down_never_blocks():
     out = Outputs([dict(kind="sapient", host="127.0.0.1", port=1)], SITE, site_name="x")
     t0 = time.time(); out.publish(state(target(alert=OPEN)), wall=1); assert time.time() - t0 < 0.1
-    time.sleep(0.5); st = out.status()[0]
+    for _ in range(80):                                            # Windows takes 2 s to refuse a connection
+        st = out.status()[0]
+        if st["errors"]: break
+        time.sleep(0.05)
     assert st["connected"] is False and st["errors"] >= 1
     out.close()
 

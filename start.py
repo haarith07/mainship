@@ -27,7 +27,7 @@ def exe(env, name): return os.path.join(env, "Scripts" if WIN else "bin", name +
 def run(*a): subprocess.run(list(a), check=True)
 
 def want(name):
-    with open(os.path.join(HERE, "models", "MANIFEST.sha256")) as f: return next(l.split()[0] for l in f if l.strip() and l.split()[1] == name)
+    with open(os.path.join(HERE, "models", "MANIFEST.sha256"), encoding="utf-8") as f: return next(l.split()[0] for l in f if l.strip() and l.split()[1] == name)
 def sha(p):
     h = hashlib.sha256()
     with open(p, "rb") as f:
@@ -45,13 +45,13 @@ def get_model(py):
 def install():
     env = os.path.join(RUN, "env"); py = exe(env, "python"); req = os.path.join(HERE, "requirements.txt")
     done = os.path.join(RUN, "installed"); mark = sha(req) + sha(os.path.abspath(__file__))
-    if os.path.exists(done) and os.path.exists(py) and open(done).read() == mark: return py
+    if os.path.exists(done) and os.path.exists(py) and open(done, encoding="utf-8").read() == mark: return py
     say("Installing (first time only, a few minutes) ...")
     boot = os.path.join(RUN, "boot"); venv.create(boot, with_pip=True, clear=True)
     run(exe(boot, "python"), "-m", "pip", "install", "-q", "--disable-pip-version-check", "uv")        # uv brings its own Python if this one is too old
     uv = exe(boot, "uv"); run(uv, "venv", "-q", "--clear", "--python", "3.12", env)
     run(uv, "pip", "install", "--python", py, "-r", req, "rfdetr>=1.7")
-    with open(done, "w") as f: f.write(mark)
+    with open(done, "w", encoding="utf-8") as f: f.write(mark)
     return py
 
 def ready(port):
@@ -70,7 +70,7 @@ def main():
     site = os.path.join(RUN, "site.yaml")
     if not os.path.exists(site):
         q = lambda p: "'" + p.replace("'", "''") + "'"
-        with os.fdopen(os.open(site, os.O_WRONLY | os.O_CREAT, 0o600), "w") as f: f.write(SITE % (q(os.path.join(RUN, "mainship.db")), q(model)))
+        with os.fdopen(os.open(site, os.O_WRONLY | os.O_CREAT, 0o600), "w", encoding="utf-8") as f: f.write(SITE % (q(os.path.join(RUN, "mainship.db")), q(model)))
     env = dict(os.environ, PYTORCH_ENABLE_MPS_FALLBACK="1")
     if platform.system() == "Darwin":
         # macOS only asks for camera permission from a program's main thread; mainship opens cameras from background ones

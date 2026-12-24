@@ -238,7 +238,7 @@ def camera_entry(cid, source, width, height, pos=None, azimuth=0.0, elevation=10
 def add_to_site(path, entry):
     """Append a camera to a site file without disturbing its comments. The file then holds a camera login: owner-only."""
     import yaml
-    text = open(path).read(); cfg = yaml.safe_load(text) or {}; cams = cfg.get("cameras") or []
+    text = open(path, encoding="utf-8").read(); cfg = yaml.safe_load(text) or {}; cams = cfg.get("cameras") or []
     if any(c.get("id") == entry["id"] for c in cams): raise ValueError(f"the site file already has a camera called {entry['id']}")
     keys = list(cfg)
     if "cameras" in keys and keys[-1] != "cameras": raise ValueError("move the 'cameras:' list to the end of the site file first")
@@ -251,13 +251,13 @@ def add_to_site(path, entry):
 
 def _write(path, new):
     tmp = path + ".tmp"
-    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f: f.write(new)
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f: f.write(new)
     os.replace(tmp, path)
 
 def remove_from_site(path, cid):
     """Take one camera out of a site file, leaving the rest and its comments as they are."""
     import yaml
-    text = open(path).read(); cams = (yaml.safe_load(text) or {}).get("cameras") or []; left = [c for c in cams if c.get("id") != cid]
+    text = open(path, encoding="utf-8").read(); cams = (yaml.safe_load(text) or {}).get("cameras") or []; left = [c for c in cams if c.get("id") != cid]
     if len(left) != len(cams) - 1: raise ValueError(f"the site file has no camera called {cid}")
     L = text.split("\n"); a = next(i for i, l in enumerate(L) if re.match(r"cameras:", l))
     at = [i for i in range(a + 1, len(L)) if re.match(r"\s*- ", L[i])]; ind = len(L[at[0]]) - len(L[at[0]].lstrip()) if at else 0

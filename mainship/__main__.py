@@ -32,6 +32,8 @@ def main():
     n.add_argument("--channel", type=int, default=1, help="camera number on a recorder (NVR/DVR)")
     n.add_argument("--url", default=None, help="a stream address, or a webcam number (0)")
     n.add_argument("--onvif-url", default=None, help="ONVIF address if it is not http://<host>/onvif/device_service")
+    for s in (sys.stdout, sys.stderr):                             # a Windows log file can't hold every character: never stop over one
+        if hasattr(s, "reconfigure"): s.reconfigure(errors="replace")
     a = ap.parse_args()
     if a.cmd in ("find-cameras", "add-camera"):
         from . import camera_cli
@@ -49,7 +51,7 @@ def main():
         eng = Engine(a.config).start()
         if bool(a.cert) != bool(a.key): sys.exit("give both --cert and --key")
         from . import __version__
-        print(f"mainship {__version__} · {len(eng.workers)} cameras · console → {'https' if a.cert else 'http'}://{a.host}:{a.port}")
+        print(f"mainship {__version__} · {len(eng.workers)} cameras · console: {'https' if a.cert else 'http'}://{a.host}:{a.port}")
         uvicorn.run(create_app(eng), host=a.host, port=a.port, log_level="warning", ssl_certfile=a.cert, ssl_keyfile=a.key)
     elif a.cmd == "adduser":
         import getpass
@@ -58,7 +60,7 @@ def main():
         if len(pw) < 10: sys.exit("use at least 10 characters")
         from .auth import new_totp_secret, totp_uri
         sec = new_totp_secret() if a.totp else None
-        add_user(a.users, a.name, pw, a.role, sec); print(f"saved {a.name} ({a.role}) → {a.users}")
+        add_user(a.users, a.name, pw, a.role, sec); print(f"saved {a.name} ({a.role}) to {a.users}")
         if sec:
             print("two-factor on. Add this to an authenticator app (scan as a QR, or type the key):")
             print("  key:", sec); print("  uri:", totp_uri(a.name, sec))

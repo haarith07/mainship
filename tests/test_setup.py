@@ -60,3 +60,10 @@ def test_camera_without_a_model_says_so(tmp_path, monkeypatch, capsys):
     e = en.Engine(str(f)); e.workers[0].run()
     assert e.workers[0].status["state"] == "error" and "model" in e.workers[0].status["why"] and "NOT being watched" in capsys.readouterr().out
     assert TestClient(create_app(e)).get("/healthz").status_code == 503
+
+def test_site_on_another_drive_and_foreign_letters(tmp_path, monkeypatch):
+    import tools.setup_site as ss
+    def other_drive(*a): raise ValueError("path is on mount 'C:', start on mount 'D:'")
+    monkeypatch.setattr(ss.os.path, "relpath", other_drive); d = tmp_path / "Zoë's site"
+    site = ss.setup(str(d), "ops", "a-long-password"); cfg = yaml.safe_load(open(site, encoding="utf-8"))
+    assert os.path.isabs(cfg["detector"]["det"]) and cfg["detector"]["det"].endswith("models/det_rfdetr_v01_final.pth")

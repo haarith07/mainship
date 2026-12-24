@@ -64,12 +64,12 @@ class Auth:
     def __init__(self, users_path, secret_path):
         self.users_path = users_path
         if not os.path.exists(secret_path):
-            with open(secret_path, "w") as f: f.write(secrets.token_hex(32))
+            with open(secret_path, "w", encoding="utf-8") as f: f.write(secrets.token_hex(32))
             os.chmod(secret_path, 0o600)
-        self.key = open(secret_path).read().strip().encode()
+        self.key = open(secret_path, encoding="utf-8").read().strip().encode()
         self.limit = RateLimit()
     def users(self):
-        return (yaml.safe_load(open(self.users_path)) or {}).get("users", {}) if os.path.exists(self.users_path) else {}
+        return (yaml.safe_load(open(self.users_path, encoding="utf-8")) or {}).get("users", {}) if os.path.exists(self.users_path) else {}
     def login(self, name, pw, code=None, ip="?"):
         """-> session token, or None."""
         return self.attempt(name, pw, code, ip)[0]
@@ -102,7 +102,7 @@ class Auth:
 
 def add_user(path, name, pw, role, totp_secret=None):
     if role not in ROLES: raise ValueError(f"role must be one of {ROLES}")
-    data = (yaml.safe_load(open(path)) or {}) if os.path.exists(path) else {}
+    data = (yaml.safe_load(open(path, encoding="utf-8")) or {}) if os.path.exists(path) else {}
     data.setdefault("users", {})[name] = dict(hash=hash_pw(pw), role=role, **({"totp": totp_secret} if totp_secret else {}))
-    with open(path, "w") as f: yaml.safe_dump(data, f)
+    with open(path, "w", encoding="utf-8") as f: yaml.safe_dump(data, f)
     os.chmod(path, 0o600)

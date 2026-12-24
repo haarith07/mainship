@@ -22,7 +22,7 @@ def load_cameras(cfg, cfg_dir):
     for cam, c in zip(cams, cfg["cameras"]): cam.placed = bool(c.get("placed", True))
     cal_path = os.path.join(cfg_dir, cfg.get("calibration", "calibration.yaml"))
     if os.path.exists(cal_path):
-        cal = yaml.safe_load(open(cal_path)) or {}
+        cal = yaml.safe_load(open(cal_path, encoding="utf-8")) or {}
         for c in cams:
             for k, v in (cal.get(c.id) or {}).items():
                 if k in ("azimuth", "elevation", "hfov", "roll"): setattr(c, k, float(v))
@@ -236,7 +236,7 @@ class CameraWorker(threading.Thread):
 
 class Engine:
     def __init__(self, cfg_path):
-        cfg = yaml.safe_load(open(cfg_path)); self.cfg_path = cfg_path; self.dir = os.path.dirname(os.path.abspath(cfg_path)); self.cfg = find_models(cfg, self.dir)
+        cfg = yaml.safe_load(open(cfg_path, encoding="utf-8")); self.cfg_path = cfg_path; self.dir = os.path.dirname(os.path.abspath(cfg_path)); self.cfg = find_models(cfg, self.dir)
         self.site = cfg.get("site", {"name": "site"})
         self.cams, self.cal_path = load_cameras(cfg, self.dir)
         self._t = 0.0; self.geo, self.flights, self.rid = make_feeds(cfg, self.dir, lambda: self._t)
@@ -266,18 +266,18 @@ class Engine:
         remove_from_site(self.cfg_path, cid); w.stop = True
         self.workers = [x for x in self.workers if x is not w]; self.cams[:] = [c for c in self.cams if c.id != cid]    # the fuser may still be on its last tracks
         self.cfg["cameras"] = [c for c in self.cfg.get("cameras") or [] if c.get("id") != cid]
-        cal = (yaml.safe_load(open(self.cal_path)) or {}) if os.path.exists(self.cal_path) else {}
+        cal = (yaml.safe_load(open(self.cal_path, encoding="utf-8")) or {}) if os.path.exists(self.cal_path) else {}
         if cal.pop(cid, None):                                 # a new camera with this name must not get the old one's aim
-            with open(self.cal_path, "w") as f: yaml.safe_dump(cal, f)
+            with open(self.cal_path, "w", encoding="utf-8") as f: yaml.safe_dump(cal, f)
         self.store.event(self._t, "camera_removed", None, camera=cid, by=by)
 
     def apply_calibration(self, cid, params, by="operator"):
         cam = next(c for c in self.cams if c.id == cid)
         for k in ("azimuth", "elevation", "hfov", "roll"):
             if k in params: setattr(cam, k, float(params[k]))
-        cal = (yaml.safe_load(open(self.cal_path)) or {}) if os.path.exists(self.cal_path) else {}
+        cal = (yaml.safe_load(open(self.cal_path, encoding="utf-8")) or {}) if os.path.exists(self.cal_path) else {}
         cal[cid] = {k: round(float(getattr(cam, k)), 4) for k in ("azimuth", "elevation", "hfov", "roll")}
-        with open(self.cal_path, "w") as f: yaml.safe_dump(cal, f)
+        with open(self.cal_path, "w", encoding="utf-8") as f: yaml.safe_dump(cal, f)
         self.store.event(self._t, "calibration_applied", None, camera=cid, by=by, **cal[cid])
         return cal[cid]
 
@@ -349,7 +349,7 @@ class Engine:
 def run_offline(cfg_path, max_s=None, every_fusion=3, db=":memory:"):
     """Lockstep replay of file sources (no real-time pacing). Used for tests and evaluation.
     Returns (fuser, alerts, analyses_by_cam_track, timeline of states)."""
-    cfg = yaml.safe_load(open(cfg_path)); cdir = os.path.dirname(os.path.abspath(cfg_path)); find_models(cfg, cdir)
+    cfg = yaml.safe_load(open(cfg_path, encoding="utf-8")); cdir = os.path.dirname(os.path.abspath(cfg_path)); find_models(cfg, cdir)
     cams, _ = load_cameras(cfg, cdir); clock = [0.0]
     _, flights, rid = make_feeds(cfg, cdir, lambda: clock[0])
     caps = [cv2.VideoCapture(c["source"]) for c in cfg["cameras"]]

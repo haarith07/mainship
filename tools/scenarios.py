@@ -198,13 +198,13 @@ def build(name, out, verbose=True):
     meta = dict(fps=FPS, scenario=sc.name, about=sc.about, dur=sc.dur, cams=[c.__dict__ for c in cams], truth=truth,
                 objects={o.name: dict(kind=o.kind, role=o.role, rid=o.rid, pilot=list(o.pilot) if o.rid else None, adsb=(o.adsb or "").strip() or None)
                          for o in sc.objects}, checks=sc.checks)
-    json.dump(meta, open(f"{out}/truth.json", "w"))
+    json.dump(meta, open(f"{out}/truth.json", "w", encoding="utf-8"))
     cfg = dict(site=dict(name=f"Test range: {sc.name} (synthetic)", lat=SITE.lat, lon=SITE.lon, alt=SITE.alt), clock="video", loop=True, db=f"{out}/mainship.db",
                auth=False,   # synthetic test range only
                flight_data=dict(kind="replay", path="adsb.jsonl", loop_period=sc.dur + 2.0), remote_id=dict(kind="replay", path="remoteid.jsonl", loop_period=sc.dur + 2.0),
                detector=dict(kind="motion", min_area=2, max_area=5000, warmup=10, thresh=14),
                cameras=[dict(id=c.id, source=f"{out}/{c.id}.mp4", pos=list(c.pos), azimuth=c.azimuth, elevation=c.elevation, hfov=c.hfov, width=W, height=H) for c in cams])
-    yaml.safe_dump(cfg, open(f"{out}/site.yaml", "w"), sort_keys=False)
+    yaml.safe_dump(cfg, open(f"{out}/site.yaml", "w", encoding="utf-8"), sort_keys=False)
     if verbose:
         for (cid, n), s in sizes.items():
             print(f"{cid} {n:11s} " + (f"visible {len(s)/FPS:4.1f}s  size {min(s):5.1f}–{max(s):5.1f}px" if s else "NOT VISIBLE"))
@@ -212,13 +212,13 @@ def build(name, out, verbose=True):
 
 def write_feeds(sc, out):
     rng2 = np.random.default_rng(7)
-    with open(f"{out}/adsb.jsonl", "w") as f:            # ADS-B: ~1 message/s per aircraft
+    with open(f"{out}/adsb.jsonl", "w", encoding="utf-8") as f:            # ADS-B: ~1 message/s per aircraft
         for t in np.arange(0, sc.dur, 1.0):
             for k, o in enumerate(x for x in sc.objects if x.adsb):
                 p, v = o.path(t); lat, lon, alt = SITE.to_lla(*p)
                 f.write(json.dumps(dict(t=round(float(t), 2), hex=f"4ca9f{k + 1}", flight=o.adsb, lat=lat, lon=lon, alt_m=alt,
                                         gs_ms=round(float(np.hypot(v[0], v[1])), 1), track=round(math.degrees(math.atan2(v[0], v[1])) % 360, 1))) + "\n")
-    with open(f"{out}/remoteid.jsonl", "w") as f:        # Remote ID, GPS noise ~5 m
+    with open(f"{out}/remoteid.jsonl", "w", encoding="utf-8") as f:        # Remote ID, GPS noise ~5 m
         for t in np.arange(0.5, sc.dur, 1.0):
             for o in (x for x in sc.objects if x.rid):
                 olat, olon, _ = SITE.to_lla(*o.pilot, 0)

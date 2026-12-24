@@ -28,7 +28,7 @@ def test_record(cfg, geo):
 
 
 def run(path, kinds=None):
-    cfg = yaml.safe_load(open(path)); geo = site_from_cfg(cfg)
+    cfg = yaml.safe_load(open(path, encoding="utf-8")); geo = site_from_cfg(cfg)
     rec = test_record(cfg, geo); kinds = set(kinds or DEFAULT_KINDS); ok = True
     outs = cfg.get("outputs") or []
     if not outs: print("no outputs: in the site file"); return 1

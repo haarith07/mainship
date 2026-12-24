@@ -62,7 +62,7 @@ def _manifest(paths):
     for p in paths:
         man = os.path.join(os.path.dirname(p) or ".", "MANIFEST.sha256")
         if not os.path.exists(man) or not os.path.exists(p): continue
-        want = {l.split()[1]: l.split()[0] for l in open(man) if len(l.split()) == 2}.get(os.path.basename(p))
+        want = {l.split()[1]: l.split()[0] for l in open(man, encoding="utf-8") if len(l.split()) == 2}.get(os.path.basename(p))
         if not want: out.append((WARN, "model hash", f"{os.path.basename(p)} not in MANIFEST.sha256 (untested model)")); continue
         h = hashlib.sha256()
         with open(p, "rb") as f:
@@ -103,7 +103,7 @@ def run_checks(config, load_models=True, cam_timeout=8.0, cert=None, key=None, n
     """Returns a list of (status, name, detail)."""
     res = []
     add = lambda s, n, d: res.append((s, n, d))
-    try: cfg = yaml.safe_load(open(config)) or {}
+    try: cfg = yaml.safe_load(open(config, encoding="utf-8")) or {}
     except Exception as e: return [(FAIL, "site file", f"can't read {config}: {e}")]
     cfg_dir = os.path.dirname(os.path.abspath(config))
     add(OK, "site file", config)
@@ -131,7 +131,7 @@ def run_checks(config, load_models=True, cam_timeout=8.0, cert=None, key=None, n
 
     cal = os.path.join(cfg_dir, cfg.get("calibration", "calibration.yaml"))
     if os.path.exists(cal):
-        done = set((yaml.safe_load(open(cal)) or {}).keys())
+        done = set((yaml.safe_load(open(cal, encoding="utf-8")) or {}).keys())
         left = [i for i in ids if i not in done]
         add(WARN if left else OK, "calibration", f"not calibrated: {', '.join(left)}" if left else f"all {len(ids)} cameras calibrated")
     else: add(WARN, "calibration", "none saved — open the Calibrate page; bearings use the site-file guesses")
@@ -169,8 +169,8 @@ def run_checks(config, load_models=True, cam_timeout=8.0, cert=None, key=None, n
     if auth is False: add(WARN, "logins", "auth: false — anyone on the network can use the console")
     else:
         up = os.path.join(cfg_dir, (auth or {}).get("users", "users.yaml"))
-        users = ((yaml.safe_load(open(up)) or {}).get("users", {}) if os.path.exists(up) else {})
-        if not users: add(FAIL, "logins", f"no users in {os.path.relpath(up)} — python -m mainship adduser <name> --role admin --users {os.path.relpath(up)}")
+        users = ((yaml.safe_load(open(up, encoding="utf-8")) or {}).get("users", {}) if os.path.exists(up) else {})
+        if not users: add(FAIL, "logins", f"no users in {up} — python -m mainship adduser <name> --role admin --users {up}")
         else:
             admins = [n for n, u in users.items() if u.get("role") == "admin"]
             no2fa = [n for n, u in users.items() if not u.get("totp")]

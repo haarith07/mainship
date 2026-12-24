@@ -20,7 +20,10 @@ jobs:
         with:
           python-version: "3.12"
       - name: start.py from nothing
-        run: python .github/first_run.py
+        run: |
+          python -c "import shutil; shutil.copytree('.', '../Zoë test/mainship')"
+          cd "../Zoë test/mainship"
+          python .github/first_run.py
       - name: tests
         if: always()
         run: |

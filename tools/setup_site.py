@@ -29,12 +29,14 @@ def setup(d, admin, password, models_dir=None, force=False):
     if os.path.exists(site) and not force:
         print(f"{site} exists — leaving it (use --force to start over)")
     else:
-        s = open(os.path.join(HERE, "config", "example_site.yaml")).read()
+        s = open(os.path.join(HERE, "config", "example_site.yaml"), encoding="utf-8").read()
         s = s.replace("CHANGE-ME-long-random-string", secrets.token_urlsafe(32))
         m = models_dir or os.path.join(HERE, "models")
-        s = s.replace("models/", os.path.relpath(m, d).replace(os.sep, "/") + "/")
+        try: rel = os.path.relpath(m, d)
+        except ValueError: rel = os.path.abspath(m)                # Windows: the site is on another drive
+        s = s.replace("models/", rel.replace(os.sep, "/") + "/")
         s = start_empty(s)
-        with os.fdopen(os.open(site, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f: f.write(s)
+        with os.fdopen(os.open(site, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f: f.write(s)
         print(f"wrote {site} (Remote ID receiver key generated)")
     users = os.path.join(d, "users.yaml")
     sec = new_totp_secret()
@@ -49,6 +51,8 @@ if __name__ == "__main__":
     ap.add_argument("--password-stdin", action="store_true", help="read the admin password from stdin (scripts)")
     ap.add_argument("--models", default=None, help="folder with det_rfdetr_v01_final.pth (python tools/get_model.py) (default: the models folder here)")
     ap.add_argument("--force", action="store_true")
+    for s in (sys.stdout, sys.stderr):
+        if hasattr(s, "reconfigure"): s.reconfigure(errors="replace")
     a = ap.parse_args()
     pw = sys.stdin.readline().strip() if a.password_stdin else getpass.getpass(f"password for {a.admin} (12+ characters): ")
     if len(pw) < 12: sys.exit("password too short: use 12+ characters")

@@ -23,7 +23,7 @@ def sha256(path):
 
 def manifest():
     out = {}
-    for line in open(os.path.join(MODELS, "MANIFEST.sha256")):
+    for line in open(os.path.join(MODELS, "MANIFEST.sha256"), encoding="utf-8"):
         if line.strip():
             h, name = line.split(); out[name] = h
     return out

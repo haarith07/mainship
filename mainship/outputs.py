@@ -118,7 +118,7 @@ class Sink(threading.Thread):
 
 class JsonlSink(Sink):
     def send(self, recs):
-        with open(self.cfg["path"], "a") as f:
+        with open(self.cfg["path"], "a", encoding="utf-8") as f:
             for r in recs: f.write(json.dumps(r, separators=(",", ":")) + "\n")
 
 

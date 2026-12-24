@@ -60,7 +60,7 @@ class FlightData:
     def __init__(self, cfg, site, clock):
         self.cfg, self.site, self.clock = cfg, site, clock; self.store = Store(cfg.get("max_age", 15.0))
         self.kind = cfg.get("kind", "dump1090"); self.error = None
-        if self.kind == "replay": self.replay = [json.loads(l) for l in open(cfg["path"]) if l.strip()]; self.ri = 0; self.cycle = 0
+        if self.kind == "replay": self.replay = [json.loads(l) for l in open(cfg["path"], encoding="utf-8") if l.strip()]; self.ri = 0; self.cycle = 0
         else: threading.Thread(target=self._poll, daemon=True).start()
 
     def _rec(self, t, hexid, flight, lat, lon, alt_m, gs_ms, track):
@@ -70,7 +70,7 @@ class FlightData:
     def _fetch(self, url):
         if url.startswith(("http://", "https://")):
             with urllib.request.urlopen(url, timeout=5) as r: return json.loads(r.read())
-        return json.load(open(url))
+        return json.load(open(url, encoding="utf-8"))
 
     def _poll(self):
         while True:
@@ -117,7 +117,7 @@ class RemoteID:
     """Receives Remote ID messages (POST /api/remoteid from any receiver bridge, UDP JSON, or a replay file)."""
     def __init__(self, cfg, site, clock):
         self.cfg, self.site, self.clock = cfg, site, clock; self.store = Store(cfg.get("max_age", 6.0)); self.kind = cfg.get("kind", "http")
-        if self.kind == "replay": self.replay = [json.loads(l) for l in open(cfg["path"]) if l.strip()]; self.ri = 0; self.cycle = 0
+        if self.kind == "replay": self.replay = [json.loads(l) for l in open(cfg["path"], encoding="utf-8") if l.strip()]; self.ri = 0; self.cycle = 0
         if self.kind == "udp": threading.Thread(target=self._udp, args=(cfg.get("port", 4777),), daemon=True).start()
 
     def ingest(self, m, t=None):

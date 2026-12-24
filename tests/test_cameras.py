@@ -102,7 +102,7 @@ def test_add_camera(tmp_path, capsys):
     finally: cam.close()
     out = capsys.readouterr().out; assert "s3cret" not in out and "160x120" in out
     cs = yaml.safe_load(p.read_text())["cameras"]; assert [c["id"] for c in cs] == ["a", "gate"] and cs[1]["width"] == 160
-    assert "# first" in p.read_text() and os.stat(p).st_mode & 0o077 == 0
+    assert "# first" in p.read_text() and (os.name == "nt" or os.stat(p).st_mode & 0o077 == 0)
     with pytest.raises(ValueError): C.add_to_site(str(p), cs[1])
 
 def test_add_to_empty_and_example_site(tmp_path):

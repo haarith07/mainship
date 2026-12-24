@@ -73,7 +73,7 @@ def main():
     ap.add_argument("--key", default=None, help="remote_id.key from the site file"); ap.add_argument("--every", type=float, default=0.5)
     a = ap.parse_args()
     lines = lines_serial(a.serial, a.baud) if a.serial else lines_udp(a.udp) if a.udp else sys.stdin
-    print(f"bridging Remote ID → {a.url}/api/remoteid", file=sys.stderr)
+    print(f"bridging Remote ID to {a.url}/api/remoteid", file=sys.stderr)
     try: run(lines, a.url, a.key, a.every)
     except KeyboardInterrupt: pass
 
