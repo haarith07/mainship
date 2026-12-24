@@ -1,0 +1,28 @@
+# The real first run on a clean Mac and Windows machine: start.py from nothing, the model on a real picture, then the tests.
+name: mac and windows
+on:
+  push:
+    branches: [platforms]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  first-run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: start.py from nothing
+        run: python .github/first_run.py
+      - name: tests
+        if: always()
+        run: |
+          pip install -r requirements.txt pytest httpx lxml
+          pytest -q
