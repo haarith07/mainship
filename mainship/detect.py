@@ -14,7 +14,9 @@ class Detection:
     conf: float
     type: str = "unknown"                             # drone type name, 'unknown', or 'not_drone'
     type_conf: float = 0.0
+    fit: tuple = None                                 # the box that fits the object, for drawing and reports (mainship/snug.py)
     def xyxy(self): return (self.x - self.w / 2, self.y - self.h / 2, self.x + self.w / 2, self.y + self.h / 2)
+    def shown(self): return self.fit or self.xyxy()
 
 # ---------- tiling + merge (shared) ----------
 def tiles(W, H, t=640, overlap=0.2):

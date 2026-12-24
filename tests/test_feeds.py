@@ -59,4 +59,4 @@ def test_auth(tmp_path):
     u = tmp_path / "users.yaml"; add_user(str(u), "alice", "s3cret!", "operator")
     a = Auth(str(u), str(tmp_path / "secret"))
     tok = a.login("alice", "s3cret!"); assert a.verify(tok) == dict(name="alice", role="operator")
-    assert a.login("alice", "wrong") is None and a.verify(tok[:-2] + "00") is None
+    assert a.login("alice", "wrong") is None and a.verify(tok[:-2] + ("00" if tok[-2:] != "00" else "11")) is None

@@ -15,6 +15,10 @@
 - New sites from `tools/setup_site.py` start with no cameras instead of made-up ones.
 
 ### Fixed
+- The box now fits the drone. v0.1's own boxes on small drones are often 10-30 times too wide; mainship now finds the object inside that box, and
+  the box follows it between looks. On 306 frames from 16 real clips (compared with boxes from a second, tighter detector) it sat on the drone in
+  92.5%, on something else in 2.6%, and in the rest the detector's own box is drawn. Detection, tracking and the alert rules are unchanged.
+- Cameras can be removed in the console (Cameras, then Remove). Past alerts stay in the history.
 - Sites made by `tools/setup_site.py` (also in Docker) could not find the model, and a camera without a working detector looked as if it was
   only starting. The model is now also looked for next to the site file and in `models/`; if it is still missing, the console, the log and
   `/healthz` all say so.

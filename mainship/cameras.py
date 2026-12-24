@@ -247,6 +247,26 @@ def add_to_site(path, entry):
     block = yaml.safe_dump([entry], sort_keys=False, default_flow_style=None, width=1000, allow_unicode=True)
     new = text.rstrip("\n") + "\n" + "".join(ind + l + "\n" for l in block.splitlines())
     got = yaml.safe_load(new)["cameras"]; assert got == cams + [entry], "could not edit the site file safely"
+    _write(path, new)
+
+def _write(path, new):
     tmp = path + ".tmp"
     with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f: f.write(new)
     os.replace(tmp, path)
+
+def remove_from_site(path, cid):
+    """Take one camera out of a site file, leaving the rest and its comments as they are."""
+    import yaml
+    text = open(path).read(); cams = (yaml.safe_load(text) or {}).get("cameras") or []; left = [c for c in cams if c.get("id") != cid]
+    if len(left) != len(cams) - 1: raise ValueError(f"the site file has no camera called {cid}")
+    L = text.split("\n"); a = next(i for i, l in enumerate(L) if re.match(r"cameras:", l))
+    at = [i for i in range(a + 1, len(L)) if re.match(r"\s*- ", L[i])]; ind = len(L[at[0]]) - len(L[at[0]].lstrip()) if at else 0
+    at = [i for i in at if len(L[i]) - len(L[i].lstrip()) == ind]; k = [c.get("id") for c in cams].index(cid)
+    if len(at) != len(cams): raise ValueError("could not read the camera list: take it out of the site file by hand")
+    end = at[k] + 1
+    while end < len(L) and L[end].strip() and len(L[end]) - len(L[end].lstrip()) > ind: end += 1
+    del L[at[k]:end]
+    if not left: L[a] = "cameras: []"
+    new = "\n".join(L)
+    if (yaml.safe_load(new).get("cameras") or []) != left: raise ValueError("could not edit the site file safely: take the camera out by hand")
+    _write(path, new)

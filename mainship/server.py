@@ -193,6 +193,16 @@ def create_app(engine):
         finally: adding.release()
         return dict(ok=True, id=b.name, width=w, height=h, fps=round(fps, 1), placed=pos is not None)
 
+    @app.delete("/api/setup/cameras/{cid}")
+    def cam_remove(cid: str, u=Depends(need("admin"))):
+        if not any(w.cam.id == cid for w in engine.workers): raise HTTPException(404, "no camera with that name")
+        if not adding.acquire(blocking=False): raise HTTPException(409, "another camera is being added")
+        try: engine.remove_camera(cid, by=u["name"])
+        except ValueError as e: raise HTTPException(400, str(e))
+        except OSError: raise HTTPException(500, "could not write the site file")
+        finally: adding.release()
+        return dict(ok=True)
+
     # ---------- calibration ----------
     @app.get("/api/calibration")
     def cal_list():

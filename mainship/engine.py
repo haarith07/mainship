@@ -12,7 +12,8 @@ from .geo import site_from_cfg
 from . import feeds
 from .outputs import Outputs
 from .look import Looker, Turns
-from .cameras import LiveSource, is_live, normalise, add_to_site
+from .cameras import LiveSource, is_live, normalise, add_to_site, remove_from_site
+from .snug import snug
 
 def load_cameras(cfg, cfg_dir):
     """Cameras from the site file, with any saved calibration applied on top."""
@@ -105,6 +106,7 @@ class CameraWorker(threading.Thread):
         self.speed = float(speed)
         self.tracker = Tracker(); self.lock = threading.Lock(); self.snapshot = {}; self.jpeg = None; self.last_frame = None; self.alerting = set(); self.watched = 0.0; self._own_picture = False
         self.status = dict(state="starting", fps=0.0, dets=0); self.stop = False; self.t = 0.0
+        self._snug = det_cfg.get("kind") == "rfdetr"; self._marks = {}
 
     def run(self):
         self.source = normalise(self.source)
@@ -193,7 +195,8 @@ class CameraWorker(threading.Thread):
         snap = {}
         for tr in self.tracker.live(t):
             if t - tr.last_t > max(0.4, 1.5 * self.tracker.interval): continue
-            snap[tr.id] = (tr.last_t, tr.last, analyse(tr, self.tracker.interval), [(round(h[1].x), round(h[1].y)) for h in tr.hist[-40:]])
+            if self._snug and tr.last_t == t: tr.last.fit = snug(frame, tr.last.xyxy())
+            snap[tr.id] = (tr.last_t, tr.last, analyse(tr, self.tracker.interval), [(round((b[0] + b[2]) / 2), round((b[1] + b[3]) / 2)) for b in (h[1].shown() for h in tr.hist[-40:])])
         with self.lock: self.snapshot = snap
         self.status.update(dets=len(dets), slow=self.tracker.interval * FLAP_MIN_SAMPLES > FLAP_WINDOW_S); now = time.monotonic()
         if now - self._tp > 1: self.status["fps"] = round(self._n / (now - self._tp), 1); self._n = 0; self._tp = now
@@ -210,6 +213,13 @@ class CameraWorker(threading.Thread):
             self._preview(got[2], snap)
             time.sleep(0.08 if time.monotonic() - self.watched < 3 else 0.5)
 
+    def _where(self, tid, d, frame):
+        """The box to draw on this picture. It is newer than the last look, so find the object again: the box stays on it between looks."""
+        if not self._snug or frame is self.last_frame: return d.shown()
+        b = snug(frame, d.xyxy()); now = time.monotonic()
+        if b: self._marks[tid] = (now, b); self._marks = {i: m for i, m in self._marks.items() if now - m[0] < 2}; return b
+        m = self._marks.get(tid); return m[1] if m and now - m[0] < 1 else d.shown()
+
     def _preview(self, frame, snap):
         # red = an open alert, amber = looks like a drone but not long enough yet, thin grey = still checking or ruled out
         k = 640 / frame.shape[1]; im = cv2.resize(frame, (640, int(frame.shape[0] * k)), interpolation=cv2.INTER_AREA)
@@ -219,8 +229,8 @@ class CameraWorker(threading.Thread):
             text = f"DRONE {a['type'] if a['type'] not in ('unknown', 'drone', 'not_drone') else ''}".strip() if red else "possible drone" if amber else \
                    "bird" if p.startswith("flapping") else p[12:] if p.startswith("classifier: ") else "checking"
             if red and len(trail) > 1 and self.tracker.interval < 0.25: cv2.polylines(im, [(np.array(trail) * k).astype(np.int32)], False, col, 1, cv2.LINE_AA)
-            x0, y0, x1, y1 = (int(v * k) for v in d.xyxy()); cv2.rectangle(im, (x0 - 4, y0 - 4), (x1 + 4, y1 + 4), col, w)
-            cv2.putText(im, text, (max(2, x0 - 4), max(14, y0 - 9)), cv2.FONT_HERSHEY_SIMPLEX, 0.5 if w == 2 else 0.4, col, w, cv2.LINE_AA)
+            x0, y0, x1, y1 = (int(v * k) for v in self._where(tid, d, frame)); cv2.rectangle(im, (x0 - 4, y0 - 4), (x1 + 4, y1 + 4), col, w)
+            cv2.putText(im, text, (max(2, x0 - 4), max(14, y0 - 9)), cv2.FONT_HERSHEY_SIMPLEX, 0.5 if w == 2 else 0.4, col, 1, cv2.LINE_AA)
         ok, buf = cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 70])
         if ok: self.jpeg = buf.tobytes()
 
@@ -250,6 +260,17 @@ class Engine:
         self.store.event(self._t, "camera_added", None, camera=cam.id, by=by)
         w.start(); return cam
 
+    def remove_camera(self, cid, by="operator"):
+        """Stop watching a camera and take it out of the site file. Past alerts stay in the history."""
+        w = next(w for w in self.workers if w.cam.id == cid)
+        remove_from_site(self.cfg_path, cid); w.stop = True
+        self.workers = [x for x in self.workers if x is not w]; self.cams[:] = [c for c in self.cams if c.id != cid]    # the fuser may still be on its last tracks
+        self.cfg["cameras"] = [c for c in self.cfg.get("cameras") or [] if c.get("id") != cid]
+        cal = (yaml.safe_load(open(self.cal_path)) or {}) if os.path.exists(self.cal_path) else {}
+        if cal.pop(cid, None):                                 # a new camera with this name must not get the old one's aim
+            with open(self.cal_path, "w") as f: yaml.safe_dump(cal, f)
+        self.store.event(self._t, "camera_removed", None, camera=cid, by=by)
+
     def apply_calibration(self, cid, params, by="operator"):
         cam = next(c for c in self.cams if c.id == cid)
         for k in ("azimuth", "elevation", "hfov", "roll"):
@@ -267,7 +288,7 @@ class Engine:
     def _loop(self):
         while not self.stop:
             time.sleep(0.2)
-            t = max((w.t for w in self.workers), default=0)
+            t = max((w.t for w in self.workers), default=time.monotonic())      # no camera left: the clock still runs, so old objects go
             cam_tracks, analyses = {}, {}
             for w in self.workers:
                 with w.lock: snap = dict(w.snapshot)
@@ -299,14 +320,14 @@ class Engine:
             else:
                 rays = []
                 for k in T.current:
-                    w = next(w for w in self.workers if w.cam.id == k[0]); d = w.snapshot.get(k[1])
+                    w = next((w for w in self.workers if w.cam.id == k[0]), None); d = w.snapshot.get(k[1]) if w else None
                     if d and getattr(w.cam, "placed", True): az, el = ray_angles(w.cam.pixel_to_ray(d[1].x, d[1].y)); rays.append(dict(cam=k[0], pos=list(w.cam.pos[:2]), az=round(az, 1), el=round(el, 1)))
                 item["rays"] = rays
             boxes = []                                   # where the object is in each camera's picture, 0-1 of the frame
             for k in T.current:
                 w = next((w for w in self.workers if w.cam.id == k[0]), None); d = w.snapshot.get(k[1]) if w else None
                 if d:
-                    W, H = float(w.cam.width), float(w.cam.height); x0, y0, x1, y1 = d[1].xyxy()
+                    W, H = float(w.cam.width), float(w.cam.height); x0, y0, x1, y1 = d[1].shown()
                     boxes.append(dict(camera=k[0], left=round(max(0.0, x0 / W), 4), top=round(max(0.0, y0 / H), 4),
                                       right=round(min(1.0, x1 / W), 4), bottom=round(min(1.0, y1 / H), 4), confidence=round(float(d[1].conf), 3)))
             item["boxes"] = boxes

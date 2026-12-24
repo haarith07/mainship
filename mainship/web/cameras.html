@@ -20,9 +20,12 @@ button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink);width:1
 details{border-top:1px solid var(--line);margin-top:20px;padding-top:14px}summary{cursor:pointer;font-size:14px}
 #msg{margin-top:16px;font-size:14px;line-height:1.5}.ok{color:var(--green)}.bad{color:var(--red)}.warn{color:var(--amber)}
 #shot{display:none;width:100%;border:1px solid var(--line);margin-top:14px}
+#mine{list-style:none;padding:0;margin:0 0 28px}#mine li{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);padding:8px 0;font-size:14px}#mine li:last-child{border-bottom:1px solid var(--line)}
+#mine b{font-weight:500;flex:1;overflow-wrap:anywhere}#mine small{color:var(--mute);font-family:var(--mono);font-size:12px}#mine .sure{border-color:var(--red);color:var(--red)}
 </style></head><body>
-<header><a href="/">← console</a><b>Add a camera</b></header>
+<header><a href="/">← console</a><b>Cameras</b></header>
 <main>
+  <section id="have" hidden><h1>Your cameras</h1><ul id="mine"></ul><p id="mmsg" class="bad" aria-live="polite"></p></section>
   <h1>Add a camera</h1>
   <p>mainship tests the picture first and only saves a camera that works.</p>
   <p class="warn" id="plain" hidden>This page is not encrypted, so the camera password travels in the clear. Use it only on a network you trust.</p>
@@ -70,5 +73,12 @@ $('f').onsubmit=async e=>{e.preventDefault();clearInterval(poll);$('shot').style
     say(`${j.id} is added and being watched. ${j.width}×${j.height}, ${Math.round(j.fps)} frames a second.`,'ok');$('pass').value='';$('name').value='';
     const im=$('shot');im.onload=()=>im.style.display='block';const load=()=>im.src=`/api/cameras/${j.id}.jpg?${Date.now()}`;load();poll=setInterval(load,1000);
   }catch(x){const m=x.message;say('Not added: '+m[0].toLowerCase()+m.slice(1)+'.','bad')}$('go').disabled=false};
+async function mine(){const s=await fetch('/api/state').then(r=>r.json()).catch(()=>null);if(!s||!s.cameras)return;$('have').hidden=!s.cameras.length;if($('mine').querySelector('.sure'))return;
+  $('mine').textContent='';for(const c of s.cameras){const li=document.createElement('li'),n=document.createElement('b'),st=document.createElement('small'),b=document.createElement('button');
+    n.textContent=c.id;st.textContent=c.why||c.state;b.type='button';b.textContent='Remove';b.setAttribute('aria-label','Remove '+c.id);let sure=0;
+    b.onclick=async()=>{if(!sure){sure=1;b.textContent='Stop watching it?';b.classList.add('sure');setTimeout(()=>{sure=0;b.textContent='Remove';b.classList.remove('sure')},5000);return}
+      b.disabled=true;const r=await fetch('/api/setup/cameras/'+encodeURIComponent(c.id),{method:'DELETE'});const j=await r.json().catch(()=>({}));$('mmsg').textContent=r.ok?'':'Not removed: '+(j.detail||'try again')+'.';b.classList.remove('sure');setTimeout(mine,400)};
+    li.append(n,st,b);$('mine').append(li)}}
+mine();setInterval(mine,3000);
 fetch('/api/me').then(r=>r.json()).then(m=>{if(m.role!=='admin')location.href='/'});
 </script></body></html>

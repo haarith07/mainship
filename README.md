@@ -31,7 +31,7 @@ python3 start.py            # Windows: py start.py
 
 The first run installs what it needs and downloads the model (allow 1-2 GB), then opens the console in your browser. Press
 **Add camera**, then **Find cameras on this network**, or type the camera's address and login, or use the computer's webcam.
-mainship tests the picture before it saves a camera, and starts watching it straight away.
+mainship tests the picture before it saves a camera, and starts watching it straight away. Remove one under **Cameras**.
 
 - **Which cameras:** ones that offer an **RTSP** stream (most IP security cameras and recorders do) or are found by **ONVIF**, and webcams.
   Cameras that only work through their maker's phone app usually can't be used.
@@ -168,6 +168,7 @@ the classifier; the model-free motion detector can only say "unknown object".
 |---|---|
 | `mainship/geometry.py` | Pinhole camera: pixel ↔ ray, ray crossing, triangulation. World = metres, x east, y north, z up, site at 0,0 |
 | `mainship/detect.py` | `TiledDetector` (tiles + merge + type classifier) with `RFDETRDetector` (shipped) / `YoloDetector` (research) backends, `MotionDetector` (model-free) and `HybridDetector` (motion finds, RF-DETR confirms) |
+| `mainship/snug.py` | Fits the drawn box to the object: v0.1's own boxes on small drones are much too big. Drawing and reports only |
 | `mainship/track.py` | Per-camera tracker + behaviour: hovering / straight / erratic / flapping, confirmation rules |
 | `mainship/fusion.py` | Matches tracks across cameras (rays must cross, all pairs must agree), 3D position, speed, heading, launch zone |
 | `mainship/alerts.py` | Opens alerts, auto-closes birds, keeps operator decisions. A person always decides |
