@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased (on main)
+## 0.1.1 (24 December 2026)
+
+Same detector as 0.1.0. Everything around it is easier to run.
 
 ### Connect cameras
 - `python3 start.py`: installs, downloads the model, opens the console. This computer only, no login.
@@ -15,6 +17,8 @@
 - New sites from `tools/setup_site.py` start with no cameras instead of made-up ones.
 
 ### Fixed
+- Windows: mainship no longer stops when its output goes to a log file, site setup works when the site is on another drive, and folders with
+  letters like "ë" are read correctly. Checked on a clean Windows machine: install, console, a drone found, all tests.
 - The box now fits the drone. v0.1's own boxes on small drones are often 10-30 times too wide; mainship now finds the object inside that box, and
   the box follows it between looks. On 306 frames from 16 real clips (compared with boxes from a second, tighter detector) it sat on the drone in
   92.5%, on something else in 2.6%, and in the rest the detector's own box is drawn. Detection, tracking and the alert rules are unchanged.
