@@ -47,6 +47,22 @@ class OneAtATime:
             t = time.monotonic(); r = self.det(frame, only); self.took = time.monotonic() - t; return r
         finally: self.turns.give()
 
+def find_model(p, site_dir):
+    """A model path in a site file: as written, or next to the site file, or this copy of mainship's own models/ folder (Docker mounts it there)."""
+    if not p or os.path.isabs(p): return p
+    own = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models", os.path.basename(p))
+    return next((c for c in (p, os.path.join(site_dir, p), own) if os.path.exists(c)), p)
+
+def find_db(p, site_dir):
+    """A bare file name lives next to the site file (in Docker that folder is kept, the program folder is not), unless it is already here."""
+    return p if os.path.dirname(p) or p == ":memory:" or os.path.exists(p) else os.path.join(site_dir, p)
+
+def find_models(cfg, site_dir):
+    for d in [cfg.get("detector")] + [c.get("detector") for c in cfg.get("cameras") or []]:
+        for k in ("det", "cls"):
+            if d and d.get(k): d[k] = find_model(d[k], site_dir)
+    return cfg
+
 def make_detector(cfg):
     kind = cfg.get("kind", "motion")
     if kind == "rfdetr":
@@ -92,7 +108,10 @@ class CameraWorker(threading.Thread):
 
     def run(self):
         self.source = normalise(self.source)
-        det = make_detector(self.det_cfg)
+        try: det = make_detector(self.det_cfg)
+        except Exception as e:                                 # never look like it is watching when it can't
+            gone = isinstance(e, FileNotFoundError); self.status.update(state="error", why="model file missing" if gone else "the detector did not start")
+            print(f"camera {self.cam.id} is NOT being watched: " + (f"no model at {self.det_cfg.get('det')} (get it with: python tools/get_model.py)" if gone else f"{type(e).__name__}: {e}"), flush=True); return
         self._n = 0; self._tp = time.monotonic(); self._last_prev = 0
         if is_live(self.source): self._run_live(det)
         else: self._run_file(det)
@@ -207,11 +226,11 @@ class CameraWorker(threading.Thread):
 
 class Engine:
     def __init__(self, cfg_path):
-        cfg = yaml.safe_load(open(cfg_path)); self.cfg = cfg; self.cfg_path = cfg_path; self.dir = os.path.dirname(os.path.abspath(cfg_path))
+        cfg = yaml.safe_load(open(cfg_path)); self.cfg_path = cfg_path; self.dir = os.path.dirname(os.path.abspath(cfg_path)); self.cfg = find_models(cfg, self.dir)
         self.site = cfg.get("site", {"name": "site"})
         self.cams, self.cal_path = load_cameras(cfg, self.dir)
         self._t = 0.0; self.geo, self.flights, self.rid = make_feeds(cfg, self.dir, lambda: self._t)
-        self.store = Store(cfg.get("db", "mainship.db"))
+        self.store = Store(find_db(cfg.get("db", "mainship.db"), self.dir))
         self.workers = [self._worker(cam, c) for cam, c in zip(self.cams, cfg["cameras"])]
         self.fuser = Fuser(self.cams); self.alerts = AlertManager(self.store)
         self.state = {}; self.lock = threading.Lock(); self.stop = False; self.analyses = {}; self.air = []; self.rids = []
@@ -309,7 +328,7 @@ class Engine:
 def run_offline(cfg_path, max_s=None, every_fusion=3, db=":memory:"):
     """Lockstep replay of file sources (no real-time pacing). Used for tests and evaluation.
     Returns (fuser, alerts, analyses_by_cam_track, timeline of states)."""
-    cfg = yaml.safe_load(open(cfg_path)); cdir = os.path.dirname(os.path.abspath(cfg_path))
+    cfg = yaml.safe_load(open(cfg_path)); cdir = os.path.dirname(os.path.abspath(cfg_path)); find_models(cfg, cdir)
     cams, _ = load_cameras(cfg, cdir); clock = [0.0]
     _, flights, rid = make_feeds(cfg, cdir, lambda: clock[0])
     caps = [cv2.VideoCapture(c["source"]) for c in cfg["cameras"]]

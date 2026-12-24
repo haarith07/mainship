@@ -25,7 +25,7 @@ long-range mode is experimental. Details and every other mode: [The detector](#w
 ## Connect your cameras
 
 ```bash
-git clone https://github.com/haarith07/mainship && cd mainship
+git clone --depth 1 https://github.com/haarith07/mainship && cd mainship
 python3 start.py            # Windows: py start.py
 ```
 

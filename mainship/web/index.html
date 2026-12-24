@@ -232,12 +232,12 @@ async function log(){try{const ev=await (await fetch('/api/events?limit=25')).js
   $('log').innerHTML=ev.map(e=>{const d=JSON.parse(e.data||'{}');return `${(e.at||'').slice(11)}  ${e.kind.replace(/_/g,' ')}${e.alert_id?' #'+e.alert_id:''}${d.decision?' · '+d.decision+' by '+d.operator:''}${d.reason?' · '+d.reason:''}`}).join('<br>')||'—'}catch(e){}}
 let camsBuilt='';
 function camStrip(){if(!S)return;const ids=S.cameras.map(c=>c.id).join();if(camsBuilt!==ids){$('cams').innerHTML=S.cameras.map(c=>`<div class="cam" onclick="big('${c.id}')"><img id="img-${c.id}"><span>${c.id.toUpperCase()}</span><i id="st-${c.id}"></i></div>`).join('');camsBuilt=ids}
-  for(const c of S.cameras){$('img-'+c.id).src=`/api/cameras/${c.id}.jpg?${Date.now()}`;$('st-'+c.id).textContent=c.state==='live'?c.fps+' looks/s'+(c.slow?' · slow':''):c.state}}
+  for(const c of S.cameras){$('img-'+c.id).src=`/api/cameras/${c.id}.jpg?${Date.now()}`;$('st-'+c.id).textContent=c.state==='live'?c.fps+' looks/s'+(c.slow?' · slow':''):c.why||c.state}}
 // no camera has a position yet: the map would be empty, so show the live picture (the camera with an alert first)
 function solo(){if(!S)return;const none=!S.cameras.length;$('first').hidden=!none;if(none){$('solo').hidden=true;$('zoom').style.display=$('clock').style.display='none';return}
   const on=S.cameras.length>0&&S.cameras.every(c=>c.placed===false);$('solo').hidden=!on;$('zoom').style.display=$('clock').style.display=on?'none':'';if(!on)return;
   const a=S.targets.find(t=>t.live&&t.alert&&!t.alert.decision&&!t.verdict.rejected),c=S.cameras.find(c=>a&&a.cameras.includes(c.id))||S.cameras.find(c=>c.state==='live')||S.cameras[0];
-  $('soloname').textContent=c.id.toUpperCase()+(c.state==='live'?'':' · '+c.state);const im=$('soloimg');if(!im._busy){im._busy=1;im.onload=im.onerror=()=>im._busy=0;im.src=`/api/cameras/${c.id}.jpg?${Date.now()}`}}
+  $('soloname').textContent=c.id.toUpperCase()+(c.state==='live'?'':' · '+(c.why||c.state));const im=$('soloimg');if(!im._busy){im._busy=1;im.onload=im.onerror=()=>im._busy=0;im.src=`/api/cameras/${c.id}.jpg?${Date.now()}`}}
 function big(id){$('big').style.display='flex';const im=$('bigimg');im.src=`/api/cameras/${id}/mjpeg`}
 document.getElementById('zoom').onclick=e=>{const b=e.target.closest('button');if(!b)return;R=+b.dataset.r;document.querySelectorAll('#zoom button').forEach(x=>x.classList.toggle('on',x===b));draw()};
 document.querySelector('#zoom button[data-r="4"]').classList.add('on');

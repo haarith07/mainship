@@ -14,6 +14,12 @@
 - With no positions set, the console shows the live picture instead of an empty map.
 - New sites from `tools/setup_site.py` start with no cameras instead of made-up ones.
 
+### Fixed
+- Sites made by `tools/setup_site.py` (also in Docker) could not find the model, and a camera without a working detector looked as if it was
+  only starting. The model is now also looked for next to the site file and in `models/`; if it is still missing, the console, the log and
+  `/healthz` all say so.
+- The alert history of a site is kept next to its site file, so a Docker update no longer loses it.
+
 ### Console
 - Opening screen drawn in code characters. The full version plays once, after that just the logo; any key, tap or open alert ends it, and it
   never plays for people who ask their system for less motion.

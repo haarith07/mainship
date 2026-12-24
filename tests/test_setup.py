@@ -36,3 +36,27 @@ def test_healthz_open_without_login(tmp_path):
     r = TestClient(create_app(E("no signal"))).get("/healthz")
     assert r.status_code == 503 and r.json()["cameras_down"] == 1
     assert TestClient(create_app(E("live"))).get("/api/state").status_code == 401     # everything else still needs a login
+
+def test_model_is_found_from_any_folder(tmp_path, monkeypatch):
+    from mainship.engine import find_model, find_db
+    (tmp_path / "models").mkdir(); (tmp_path / "models" / "m.pth").write_bytes(b"x"); site = tmp_path / "site"; site.mkdir()
+    monkeypatch.chdir(site); assert os.path.samefile(find_model("../models/m.pth", str(site)), tmp_path / "models" / "m.pth")
+    away = tmp_path / "elsewhere" / "deep"; away.mkdir(parents=True); monkeypatch.chdir(away)
+    assert os.path.samefile(find_model("../models/m.pth", str(site)), tmp_path / "models" / "m.pth")      # next to the site file
+    own = os.path.basename(find_model("../nowhere/MANIFEST.sha256", str(away))); assert own == "MANIFEST.sha256"
+    assert os.path.exists(find_model("../nowhere/MANIFEST.sha256", str(away)))                              # mainship's own models/ (Docker)
+    assert find_model("../nowhere/none.pth", str(away)) == "../nowhere/none.pth"
+    assert find_db("mainship.db", str(site)) == str(site / "mainship.db") and find_db(":memory:", str(site)) == ":memory:"
+    (away / "mainship.db").write_bytes(b""); assert find_db("mainship.db", str(site)) == "mainship.db"      # an older site keeps its history
+
+def test_camera_without_a_model_says_so(tmp_path, monkeypatch, capsys):
+    from fastapi.testclient import TestClient
+    from mainship import engine as en
+    from mainship.server import create_app
+    def boom(cfg): raise FileNotFoundError(cfg.get("det"))
+    monkeypatch.setattr(en, "make_detector", boom)
+    f = tmp_path / "s.yaml"; f.write_text(yaml.safe_dump(dict(site=dict(name="s", lat=0.0, lon=0.0), clock="wall", detector=dict(kind="rfdetr", det="gone.pth"),
+        cameras=[dict(id="gate", source="rtsp://127.0.0.1:9/x", pos=[0, 0, 4], azimuth=0, elevation=10, hfov=80)])))
+    e = en.Engine(str(f)); e.workers[0].run()
+    assert e.workers[0].status["state"] == "error" and "model" in e.workers[0].status["why"] and "NOT being watched" in capsys.readouterr().out
+    assert TestClient(create_app(e)).get("/healthz").status_code == 503

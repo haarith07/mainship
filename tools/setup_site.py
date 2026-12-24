@@ -47,7 +47,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dir", default="site"); ap.add_argument("--admin", default="admin")
     ap.add_argument("--password-stdin", action="store_true", help="read the admin password from stdin (scripts)")
-    ap.add_argument("--models", default=None, help="folder with det_rfdetr_v01_final.pth (python tools/get_model.py) (default: core/models)")
+    ap.add_argument("--models", default=None, help="folder with det_rfdetr_v01_final.pth (python tools/get_model.py) (default: the models folder here)")
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args()
     pw = sys.stdin.readline().strip() if a.password_stdin else getpass.getpass(f"password for {a.admin} (12+ characters): ")

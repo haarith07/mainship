@@ -115,7 +115,8 @@ def run_checks(config, load_models=True, cam_timeout=8.0, cert=None, key=None, n
     if cfg.get("clock", "video") != "wall" and any(str(c.get("source", "")).startswith(("rtsp", "http")) for c in cfg.get("cameras", [])):
         add(WARN, "clock", "live cameras but `clock: video` — set `clock: wall`")
 
-    cams = cfg.get("cameras") or []
+    from .engine import find_models
+    find_models(cfg, cfg_dir); cams = cfg.get("cameras") or []
     if not cams: add(FAIL, "cameras", "none in the site file")
     ids = [c.get("id") for c in cams]
     if len(set(ids)) != len(ids): add(FAIL, "cameras", "duplicate camera ids")
