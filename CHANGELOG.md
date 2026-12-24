@@ -14,6 +14,11 @@
 - With no positions set, the console shows the live picture instead of an empty map.
 - New sites from `tools/setup_site.py` start with no cameras instead of made-up ones.
 
+### Console
+- Opening screen drawn in code characters. The full version plays once, after that just the logo; any key, tap or open alert ends it, and it
+  never plays for people who ask their system for less motion.
+- With no cameras, or none live, the console now says that nothing is being watched instead of "Sky clear", and offers to add the first one.
+
 ### Connect to other systems
 - One detection record for every object (`mainship.detection/1`, [schema](docs/detection.schema.json)), including
   where it is in each camera's picture (`boxes`).
