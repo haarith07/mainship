@@ -61,3 +61,13 @@ def test_unplaced_cameras_never_make_3d_or_match_aircraft():
     for x in cs: x.placed = True
     g = Fuser(cs[:1]); g.update(1.8, {"a": {1: (1.8, d)}}); feeds.annotate(g.targets, 1.8, g.cams, ac)
     assert next(iter(g.targets.values())).aircraft                               # the same aircraft IS matched once the camera is placed
+
+def test_a_blocked_search_does_not_stop_you(app, monkeypatch):
+    """macOS refuses the search until Terminal may use the local network: typing the address must still work, and nothing may crash."""
+    from mainship import cameras
+    def no(*a, **k): raise OSError(65, "No route to host")
+    monkeypatch.setattr(cameras, "discover", no); monkeypatch.setattr(cameras, "video_ports", lambda *a, **k: ["10.0.0.7"])
+    c, _, _ = app
+    login(c, "boss", "boss-password-1"); assert [x["host"] for x in c.get("/api/setup/cameras").json()["found"]] == ["10.0.0.7"]
+    monkeypatch.setattr(cameras, "video_ports", lambda *a, **k: []); r = c.get("/api/setup/cameras"); assert r.status_code == 503 and "type the camera" in r.json()["detail"]
+    monkeypatch.setattr(cameras, "open_ports", lambda *a, **k: []); r = c.post("/api/setup/cameras", json=dict(name="a", host="10.0.0.8")); assert r.status_code == 400 and "nothing answers" in r.json()["detail"]

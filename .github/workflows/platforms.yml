@@ -24,8 +24,11 @@ jobs:
           python -c "import shutil; shutil.copytree('.', '../Zoë test/mainship')"
           cd "../Zoë test/mainship"
           python .github/first_run.py
+      - name: ffmpeg, to make the stand-in cameras for the tests
+        if: always()
+        run: ${{ runner.os == 'Windows' && 'choco install ffmpeg -y --no-progress' || 'brew install ffmpeg' }}
       - name: tests
         if: always()
         run: |
           pip install -r requirements.txt pytest httpx lxml
-          pytest -q
+          pytest -q -rs

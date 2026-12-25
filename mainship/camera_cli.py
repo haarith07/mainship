@@ -23,6 +23,7 @@ def probe(source, timeout_s=10.0, measure_s=1.5):
     fps = n / max(time.monotonic() - t0 - 0.5, 0.1) if n else 0.0
     cap.release(); return (shape[1], shape[0], fps) if shape is not None else None
 
+MAC = "On a Mac, also allow Terminal under Privacy & Security, Local Network. " if sys.platform == "darwin" else ""
 NO_LINK = ("Battery cameras and ones that only work through their maker's cloud (Ring, Blink, Nest) usually have no video link mainship can use")
 
 def _play(tries, say):
@@ -38,7 +39,8 @@ def _play(tries, say):
 def _find_stream(host, port, channel, user, password, onvif_url, say):
     """Nobody said what make it is: ask by ONVIF on the usual ports, then try the addresses common makes use."""
     login = ""; heard = False
-    asks = [onvif_url] if onvif_url else [m["xaddr"] for m in C.discover(2.0) if m["host"] == host] if channel == 1 else []
+    try: asks = [onvif_url] if onvif_url else [m["xaddr"] for m in C.discover(2.0) if m["host"] == host] if channel == 1 else []
+    except OSError: asks = []                                     # searching can be blocked (a Mac asks for permission): the address still works
     web = [] if onvif_url else C.open_ports(host, C.ONVIF_PORTS); asks += [f"http://{host}:{p}/onvif/device_service" for p in web]
     for x in dict.fromkeys(a.replace(f"{host}/", f"{host}:80/") for a in asks):
         try: st = C.stream_uris(x, user, password)
@@ -64,7 +66,7 @@ def _find_stream(host, port, channel, user, password, onvif_url, say):
     if login: raise C.CameraError(login + ". Some makes need a separate camera account made in their app")
     if ports: raise C.CameraError("the camera is there, but it doesn't use a stream address mainship knows. Search for your model's RTSP address and paste it under \"It wasn't found\"")
     if web or heard: raise C.CameraError("something is at that address, but its video link is off. Switch on RTSP or ONVIF in the camera's own app or web page. " + NO_LINK)
-    raise C.CameraError("nothing answers at that address. Check that the camera is on, on the same network as this computer, and that the address is right. " + NO_LINK)
+    raise C.CameraError("nothing answers at that address. Check that the camera is on, on the same network as this computer, and that the address is right. " + MAC + NO_LINK)
 
 def connect(host=None, url=None, make=None, channel=1, user=None, password=None, onvif_url=None, say=lambda m: None):
     """Find a stream that gives a picture -> (source, width, height, frames per second). Raises CameraError."""

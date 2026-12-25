@@ -167,10 +167,11 @@ def create_app(engine):
     @app.get("/api/setup/cameras")
     def cam_find(u=Depends(need("admin"))):
         have = {urllib.parse.urlsplit(str(c.get("source"))).hostname for c in engine.cfg.get("cameras") or []}
-        try: found = cameras.discover(4.0)
-        except OSError: raise HTTPException(503, "this computer is not on a network that can be searched")
+        try: found = cameras.discover(4.0); blocked = False
+        except OSError: found = []; blocked = True
         out = [dict(host=m["host"], name=m["name"][:60], model=m["model"][:60], added=m["host"] in have) for m in found]
         quiet = [h for h in cameras.video_ports() if h not in {m["host"] for m in found}]          # ONVIF off, but the video port is open
+        if blocked and not quiet: raise HTTPException(503, "The network can't be searched. Check this computer is on the same network as the camera. " + camera_cli.MAC + "You can also type the camera's address below")
         return dict(found=out + [dict(host=h, name="", model="", added=h in have) for h in quiet])
     @app.post("/api/setup/cameras")
     def cam_add(b: NewCamera, u=Depends(need("admin"))):

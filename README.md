@@ -34,6 +34,7 @@ The first run installs what it needs and downloads the model (allow 1-2 GB), the
 mainship tests the picture before it saves a camera, and starts watching it straight away. Remove one under **Cameras**.
 
 - **Which cameras:** ones that offer an **RTSP** stream (most IP security cameras and recorders do) or are found by **ONVIF**, and webcams.
+  On a Mac, allow Terminal under Privacy & Security, Local Network, if it asks or finds nothing.
   Battery cameras and ones that only work through their maker's cloud (Ring, Blink, Nest) usually can't be used.
 - **Which login:** the camera's own, not your account with its maker. Some makes, such as Tapo, need a separate camera account made in their app first. It is stored in `.run/site.yaml` on your computer.
 - **One camera is enough for an alert.** It takes 3-4 seconds when it is sure, about 10 when it is not, longer at under one or two looks a second. Direction, 3D position and checks against known
