@@ -78,6 +78,8 @@ def connect(host=None, url=None, make=None, channel=1, user=None, password=None,
     except ValueError as e: raise C.CameraError(str(e)) from None
     r, why = _play(tries, say)
     if r: return r
+    if isinstance(C.normalise(tries[0]), int):
+        raise C.CameraError("no picture from this computer's webcam. Close other apps that use it, and allow Terminal to use the camera in your privacy settings")
     raise C.CameraError(why or "no picture. Check the address, the login and that RTSP is switched on")
 
 def add(a, password=None):

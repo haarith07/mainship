@@ -156,3 +156,11 @@ def test_turns_nobody_waits_for_ever():
         while time.monotonic() < stop: T.take(3.0 if k == "a" else 1.0); time.sleep(0.02); got[k] += 1; T.give()
     th = [threading.Thread(target=go, args=(k,)) for k in got]; [x.start() for x in th]; [x.join() for x in th]
     assert min(got.values()) >= 8 and got["a"] >= got["b"]
+
+def test_finds_a_video_port_when_onvif_is_off(monkeypatch):
+    s = socket.create_server(("127.0.0.1", 0)); monkeypatch.setattr(C, "RTSP_PORTS", (s.getsockname()[1],)); monkeypatch.setattr(C, "my_addresses", lambda: [])
+    try: assert C.video_ports(nets=["127.0.0.77"]) == ["127.0.0.1"] and C.video_ports(nets=["8.8.8.8"]) == []       # only ever on a private network
+    finally: s.close()
+
+def test_missing_webcam_says_so():
+    with pytest.raises(C.CameraError, match="webcam"): camera_cli.connect(url="77")

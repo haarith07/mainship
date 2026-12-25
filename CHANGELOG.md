@@ -5,6 +5,9 @@
 - New opening screen: an eye drawn in code characters follows a drone, locks on, and turns into the logo. It plays each time the console is opened (7.7 s), not on a refresh; any
   key, click or open alert ends it.
 - The console says "Possible drone on <camera>: checking" while it is still deciding, instead of "Sky clear".
+- Adding a camera: mainship works out the address by itself for the common makes, also when ONVIF is off or on another port (Tapo, Reolink). It tries a
+  wrong password at most twice, so it does not lock the camera. "Find cameras" also lists cameras that only have their video port open.
+- Newer cameras that ask for a SHA-256 login now work, and pasted addresses may hold a password with @, / or #. Clearer reasons when a camera won't connect.
 - Faster alerts: a single camera that is sure of a drone alerts after 3-4 seconds instead of 10. On held-out clips (16 drones, 55 birds, planes and
   helicopters) and 44 scenes without a drone, false alerts stayed the same.
 - Close drones: the box now goes round the whole drone. It used to shrink onto one motor or leg.
