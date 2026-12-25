@@ -8,6 +8,7 @@
 - Adding a camera: mainship works out the address by itself for the common makes, also when ONVIF is off or on another port (Tapo, Reolink). It tries a
   wrong password at most twice, so it does not lock the camera. "Find cameras" also lists cameras that only have their video port open.
 - Newer cameras that ask for a SHA-256 login now work, and pasted addresses may hold a password with @, / or #. Clearer reasons when a camera won't connect.
+- The first-time model download tries again when GitHub is busy or the connection drops, and carries on where it stopped.
 - Faster alerts: a single camera that is sure of a drone alerts after 3-4 seconds instead of 10. On held-out clips (16 drones, 55 birds, planes and
   helicopters) and 44 scenes without a drone, false alerts stayed the same.
 - Close drones: the box now goes round the whole drone. It used to shrink onto one motor or leg.
