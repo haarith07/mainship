@@ -153,3 +153,16 @@ def test_type_classifier_onnx(tmp_path):
     assert p.shape == (2, 4) and np.allclose(p.sum(1), 1)
     assert classes[int(p[0].argmax())] == "quadcopter" and classes[int(p[1].argmax())] != "quadcopter"
     assert tc.predict([]).shape == (0, 4)
+
+def _seen(conf, seconds, fps=10, found=1.0):
+    tr = Tracker(); a = None
+    for i in range(int(seconds * fps) + 1):
+        t = i / fps; tr.update(t, [Detection(100 + 3 * i, 80, 20, 12, conf, "drone", conf)] if (i * found) % 1 < found else [])
+        for T in tr.tracks.values(): a = analyse(T, tr.interval)
+    return a
+
+def test_a_sure_camera_may_alert_early_an_unsure_one_waits():
+    assert not _seen(0.9, 2.5)["sure"]           # too soon
+    assert _seen(0.9, 3.5)["sure"]               # steady and confident
+    assert not _seen(0.5, 6)["sure"]             # steady, not confident: the 10 s rule still decides
+    assert not _seen(0.9, 6, found=0.5)["sure"]  # confident, but only every other look

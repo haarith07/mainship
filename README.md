@@ -36,7 +36,7 @@ mainship tests the picture before it saves a camera, and starts watching it stra
 - **Which cameras:** ones that offer an **RTSP** stream (most IP security cameras and recorders do) or are found by **ONVIF**, and webcams.
   Cameras that only work through their maker's phone app usually can't be used.
 - **Which login:** the camera's own, not your account with its maker. It is stored in `.run/site.yaml` on your computer.
-- **One camera is enough for an alert.** It takes about 10 seconds of steady sight. Direction, 3D position and checks against known
+- **One camera is enough for an alert.** It takes 3-4 seconds when it is sure, about 10 when it is not, longer at under one or two looks a second. Direction, 3D position and checks against known
   aircraft need the camera's position (Calibrate).
 - **Speed:** without a graphics card a camera gets a look every second or few, and more cameras share that. Fast fly-pasts can be missed.
 - The console answers this computer only and has no login. For a site with several people use `tools/setup_site.py` (logins with two-factor).
@@ -206,7 +206,7 @@ people where cameras are, and set a retention period. mainship's developers do n
 **viewer** watches · **operator** confirms/dismisses alerts and calibrates · **admin** everything. Every decision and calibration is logged with the user's name.
 
 ## Rules that keep false alarms down
-- A camera track must last **1.5 s** before it can alert; a single-camera (bearing-only) target needs **10 s**.
+- A camera track must last **1.5 s** before it can alert; a single-camera (bearing-only) target needs **3 s** when the detector is sure (mean confidence 0.75, found in 80% of looks), otherwise **10 s**.
 - Bird check: wing-beat wobble of the blob's area, judged by the camera with the **largest** view, only when the object is ≥ 10 px and has ≥ 30 samples. Needs **~2 s of consistent evidence** to auto-close an alert.
 - Ghost targets (rays from different objects that happen to cross) are suppressed by requiring **every pair** of cameras in a group to agree, preferring 3-camera agreement. A target that would have to move faster than 120 m/s is split into a new one.
 - A fused target must exist for 1 s before it can alert; an object big enough to show wing-beats waits for the bird check first. Below about 7.5 frames/s that check can't run: there, an alert needs 5+ looks, a hit in most frames and 0.5+ mean confidence instead, and the console says so.

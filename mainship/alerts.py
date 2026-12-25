@@ -27,7 +27,7 @@ PATH_FIT_S = 8.0   # seconds of an alert's own 3D path fitted to predict where i
 # at 16.0 s, matched to the same serial at 17.6 s -> folded into the first. Scorecard: 2 extra alerts -> 1 (the silent
 # Shahed-type, re-found 0.8 s after its alert was lost; no serial to go on).
 RID_MERGE_S = 60.0
-BEARING_ONLY_CONFIRM_S = 10.0   # one camera, no 3D fix: a new alert needs this long. Test range (hybrid v4, hard_weather): at 4 s, 4 alerts opened on cloud clutter seen by one camera; every real drone in all 6 scenarios alerted through 3D first.
+BEARING_ONLY_CONFIRM_S = 10.0   # one camera, no 3D fix: a new alert needs this long, unless the camera is sure of it (track.SURE_S). Test range (hybrid v4, hard_weather): at 4 s, 4 alerts opened on cloud clutter seen by one camera; every real drone in all 6 scenarios alerted through 3D first.
 TARGET_MIN_AGE_S = 1.0     # a fused target must exist this long itself (stops brief re-association splits alerting)
 # A target placed in 3D must have a believable 3D path before it may alert: wrong cross-camera pairings ("ghosts")
 # land in empty sky and jump around. Measured on the test range (det_rfdetr_v4 hybrid, hard_weather/baseline/swarm):
@@ -60,7 +60,7 @@ class AlertManager:
             view = max(A, key=lambda a: a["size_px"])
             rejected = view["not_drone"] > 0.5 or view["pattern"].startswith(("flapping", "classifier"))
             # a single camera (no 3D fix) needs more evidence before it may alert
-            confirmed = any(a["confirmed"] and (not T.bearing_only or a["duration"] >= BEARING_ONLY_CONFIRM_S) for a in A)
+            confirmed = any(a["confirmed"] and (not T.bearing_only or a["duration"] >= BEARING_ONLY_CONFIRM_S or a.get("sure")) for a in A)
             best = max(A, key=lambda a: (a["type"] not in ("unknown", "drone"), a["type_conf"] * a["n"]))
             if "bird check" in view["pattern"]: confirmed = False     # the best view hasn't finished its bird check yet
             known = getattr(T, "aircraft", None)

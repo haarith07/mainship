@@ -16,6 +16,10 @@ TYPE_MIN_SIZE_PX = 12   # type votes only from blobs at least this big. Measured
                         # Below this size the honest answer is "drone, type unknown".
 SLOW_MIN_LOOKS = 5       # frame rate too low for the wing-beat check (< 30 looks in 4 s): alert without it, but only on this
 SLOW_MIN_CONF = 0.5     # many looks, this mean confidence, and found in most frames. Marked no_bird_check, never hidden.
+SURE_S = 3.0            # one camera may alert this early (instead of alerts.BEARING_ONLY_CONFIRM_S) when it is sure: mean confidence
+SURE_CONF = 0.75        # and share of looks that found it over the last 4 s. Measured 25 Dec 2026, v0.1, full frame, held-out clips: first
+SURE_FOUND = 0.8        # alert 10 s -> 3 s (4 s at 5 looks/s) on 16/16 drone clips; birds 0/17, planes 0/19, helicopters 0/19, scenes without
+                        # a drone 2/44 before and after. Same result for 0.65-0.8; at 0.6 scenes went to 4/44, with no bar 5/44.
 FLAP_MIN_SIZE_PX = 10   # below this, blob-shape noise looks like wing-beats (measured: 6-7 px drones scored 0.15-0.17)
 
 class Track:
@@ -125,4 +129,6 @@ def analyse(tr, interval=0.0):
             bird_pending = False; out["no_bird_check"] = True; out["pattern"] = p + " (too few frames for wing-beat check)"
     if bird_pending and p not in ("classifier: not a drone",): out["pattern"] = p + " (bird check…)"
     out["confirmed"] = dur >= CONFIRM_S and nd <= 0.5 and not p.startswith("flapping") and not bird_pending
+    k = int(recent.sum()); found = k / max(1.0, min(dur, FLAP_WINDOW_S) / max(interval, 1e-3)) if interval else 1.0
+    out["sure"] = bool(out["confirmed"] and dur >= SURE_S and k >= SLOW_MIN_LOOKS and found >= SURE_FOUND and float(np.mean([d.conf for d in D[-k:]])) >= SURE_CONF)
     return out

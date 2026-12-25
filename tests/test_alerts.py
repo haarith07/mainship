@@ -58,3 +58,9 @@ def test_alert_follows_live_piece_when_its_target_ends():
     A.last_t = -99                                            # A ends; B goes on
     while t < 20: t = round(t + 0.2, 1); _step(am, targets, t, {2: (1000, 400, 50)})
     assert am.alerts[1]["target"] == 2 and am.alerts[1]["status"] == "open"
+
+def test_single_camera_alerts_early_only_when_sure():
+    for sure, want in ((True, 1), (False, 0)):
+        am = AlertManager(Store(":memory:")); T = _target(1, 0.0, None, "cam1"); T.bearing_only = True
+        for k in range(1, 25): T.last_t = k * 0.2; am.update(k * 0.2, {1: T}, {("cam1", 1): dict(_an(), sure=sure)})
+        assert len(am.alerts) == want
