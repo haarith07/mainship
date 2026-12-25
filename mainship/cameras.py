@@ -5,7 +5,8 @@
 - stream_uris(): asks one ONVIF camera for its RTSP addresses, with the login you give it.
 - stream_url(): RTSP address patterns for common makes, for cameras without ONVIF.
 Standard library + OpenCV only."""
-import base64, hashlib, os, re, socket, threading, time, urllib.error, urllib.parse, urllib.request, uuid
+import base64, hashlib, ipaddress, os, re, select, socket, threading, time, urllib.error, urllib.parse, urllib.request, uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
@@ -27,7 +28,83 @@ def hide_login(source):
     """The address without its user name and password, for screens and logs."""
     return re.sub(r"(?<=://)[^/@]+@", "", str(source))
 
+def challenge(head):
+    """The login a camera's 401 answer asks for: SHA-256 if it offers that, else MD5, as a dict, or None (basic, or none)."""
+    D = [{k.lower(): a or b for k, a, b in re.findall(r'(\w+)=(?:"([^"]*)"|([^\s,"]+))', x)} for x in re.findall(r"(?im)^WWW-Authenticate:[ \t]*Digest ([^\r\n]*)", head)]
+    D = [d for d in D if d.get("algorithm", "MD5").upper() in ("MD5", "SHA-256")]
+    return max(D, key=lambda d: d.get("algorithm", "MD5").upper() == "SHA-256", default=None)
+
+def answer(c, user, password, method, uri, count=1):
+    """RFC 7616 / 2617 digest answer to that challenge, as a header line."""
+    sha = c.get("algorithm", "MD5").upper() == "SHA-256"; h = lambda x: (hashlib.sha256 if sha else hashlib.md5)(x.encode()).hexdigest()
+    realm, nonce = c.get("realm", ""), c.get("nonce", ""); qop = "auth" in re.split(r"[\s,]+", c.get("qop", "")); cn, nc = os.urandom(8).hex(), f"{count:08x}"
+    resp = h(h(f"{user}:{realm}:{password}") + f":{nonce}:" + (f"{nc}:{cn}:auth:" if qop else "") + h(f"{method}:{uri}"))
+    return (f'Authorization: Digest username="{user}", realm="{realm}", nonce="{nonce}", uri="{uri}", response="{resp}"' + (", algorithm=SHA-256" if sha else "")
+            + (f', qop=auth, nc={nc}, cnonce="{cn}"' if qop else "") + (f', opaque="{c["opaque"]}"' if "opaque" in c else "") + "\r\n")
+
+def _ask_login(sock, clean):
+    """Asks the camera about its stream without a login; returns the login it wants (challenge())."""
+    sock.sendall(f"DESCRIBE {clean} RTSP/1.0\r\nCSeq: 1\r\nAccept: application/sdp\r\n\r\n".encode()); d = b""
+    while b"\r\n\r\n" not in d and len(d) < 65536:
+        x = sock.recv(4096)
+        if not x: break
+        d += x
+    head, _, rest = d.partition(b"\r\n\r\n"); m = re.search(rb"(?im)^Content-Length:\s*(\d+)", head); left = min(int(m[1]) if m else 0, 1 << 20) - len(rest)
+    while left > 0:                                                    # a page with the refusal: read past it
+        x = sock.recv(min(left, 4096))
+        if not x: break
+        left -= len(x)
+    return challenge((head + b"\r\n").decode("latin1"))
+
+def _bare(url):
+    p = urllib.parse.urlsplit(url); return p, p.netloc.rpartition("@")[2], p.path + (f"?{p.query}" if p.query else "")
+
+def offers_sha(url, timeout):
+    p, real, tail = _bare(url)
+    with socket.create_connection((p.hostname, p.port or 554), timeout) as so: c = _ask_login(so, f"rtsp://{real}{tail}")
+    return bool(c) and c.get("algorithm", "").upper() == "SHA-256"
+
+def sha_door(url, timeout=8.0):
+    """ffmpeg only knows MD5 logins; newer cameras ask for SHA-256. Opens a door on this computer (127.0.0.1, one visitor, then it is gone)
+    that passes everything on to the camera and adds the login. Returns the address of that door, which holds no password."""
+    p, real, tail = _bare(url); user, pw = (urllib.parse.unquote(x or "") for x in (p.username, p.password))
+    ls = socket.create_server(("127.0.0.1", 0)); ls.settimeout(timeout); door = f"127.0.0.1:{ls.getsockname()[1]}"
+    def pump(a, b):
+        try:
+            while x := a.recv(65536): b.sendall(x)
+        except OSError: pass
+        for q in (a, b):
+            try: q.shutdown(socket.SHUT_RDWR)
+            except OSError: pass
+    def serve():
+        try:
+            with ls: me, _ = ls.accept()
+        except OSError: return
+        try:
+            with me, socket.create_connection((p.hostname, p.port or 554), timeout) as cam:
+                c = _ask_login(cam, f"rtsp://{real}{tail}"); cam.settimeout(None); me.settimeout(None)
+                threading.Thread(target=pump, args=(cam, me), daemon=True).start(); f = me.makefile("rb"); n = 0
+                while l := f.readline(8192):
+                    if l[:1] == b"$":                                  # the player's own reports, mixed into the same connection
+                        h = l + f.read(max(0, 4 - len(l))); cam.sendall(h + f.read(max(0, 4 + int.from_bytes(h[2:4], "big") - len(h)))); continue
+                    q = l.decode("latin1").replace(door, real, 1).split(); L = []
+                    if len(q) != 3: continue
+                    while (x := f.readline(8192)).strip():
+                        if not x.lower().startswith(b"authorization:"): L.append(x)
+                    n += 1; cam.sendall(" ".join(q).encode("latin1") + b"\r\n" + b"".join(L) + (answer(c, user, pw, q[0], q[1], n).encode() if c else b"") + b"\r\n")
+        except (OSError, ValueError): pass
+    threading.Thread(target=serve, daemon=True).start(); return f"rtsp://{door}{tail}"
+
 def open_capture(source, timeout_s=8.0):
+    """Opens a camera, stream or file. An RTSP camera that refuses gets a second try with the newer login, if that is what it asks for."""
+    cap = _open(source, timeout_s)
+    if not cap.isOpened() and isinstance(source, str) and source.lower().startswith("rtsp://") and "@" in source:
+        try:
+            if offers_sha(source, min(timeout_s, 5.0)): cap = _open(sha_door(source, timeout_s), timeout_s)
+        except (OSError, ValueError): pass
+    return cap
+
+def _open(source, timeout_s=8.0):
     import cv2
     s = normalise(source); cap = cv2.VideoCapture()
     try:
@@ -90,10 +167,40 @@ PATHS = {
     "tapo": "/stream1", "uniview": "/unicast/c{ch}/s0/live", "vivotek": "/live.sdp", "foscam": "/videoMain", "ubiquiti": "/s0",
 }
 
+# tried after the ones above when nobody knows the make: older or cheaper cameras
+MORE_PATHS = ("/Preview_{ch:02d}_main", "/h264/ch{ch}/main/av_stream", "/ch{ch}/main/av_stream", "/live0", "/live", "/live/ch00_0", "/11", "/onvif1", "/")
+RTSP_PORTS, ONVIF_PORTS = (554, 8554), (80, 2020, 8000, 8080, 8899)      # 2020: Tapo; 8000: Reolink
+
+def tidy_url(url):
+    """A pasted address whose password holds @ / # ? : as typed: escape the login, so the address means what its owner meant."""
+    m = re.fullmatch(r"(?i)([a-z]+://)(.+)@((?:[a-z0-9.-]+|\[[0-9a-f:]+\])(?::\d+)?)([/?].*)?", (url or "").strip())
+    if not m: return (url or "").strip()
+    user, _, pw = m[2].partition(":"); q = lambda x: urllib.parse.quote(urllib.parse.unquote(x) if re.search(r"%[0-9a-fA-F]{2}", x) else x, safe="")
+    return m[1] + q(user) + (":" + q(pw) if _ else "") + "@" + m[3] + (m[4] or "")
+
+def tidy_host(text):
+    """'http://192.168.1.20/' or '192.168.1.20:8554' as typed -> (host, port or None)"""
+    t = re.sub(r"(?i)^[a-z]+://", "", (text or "").strip()).split("/")[0].rpartition("@")[2]; h, c, p = t.partition(":")
+    return (h, int(p)) if c and p.isdigit() and 0 < int(p) < 65536 else (h, None)
+
+def open_ports(host, ports, timeout=1.5):
+    """Which of these ports answer. All at once: a camera that is off should not cost a minute."""
+    ok = []
+    def one(p):
+        try: socket.create_connection((host, p), timeout).close(); ok.append(p)
+        except OSError: pass
+    T = [threading.Thread(target=one, args=(p,), daemon=True) for p in ports]; [t.start() for t in T]; [t.join(timeout + 0.5) for t in T]
+    return [p for p in ports if p in ok]
+
 def with_login(url, user=None, password=None):
     if not user: return url
     p = urllib.parse.urlsplit(url); q = lambda s: urllib.parse.quote(s or "", safe="")
     return urllib.parse.urlunsplit((p.scheme, f"{q(user)}:{q(password)}@{p.netloc.rpartition('@')[2]}", p.path, p.query, p.fragment))
+
+def guesses(host, port=554, user=None, password=None, channel=1):
+    """Every address we know, most common makes first, each path once."""
+    first = ("hikvision", "dahua", "reolink", "tapo", "uniview", "axis", "hanwha"); P = [PATHS[m] for m in first] + [x for m, x in PATHS.items() if m not in first] + list(MORE_PATHS)
+    return [with_login(f"rtsp://{host}:{port}" + x.format(ch=channel), user, password) for x in dict.fromkeys(P)]
 
 def stream_url(make, host, user=None, password=None, channel=1, port=554):
     if make.lower() not in PATHS: raise ValueError(f"unknown make '{make}'. Known: {', '.join(sorted(PATHS))}")
@@ -106,7 +213,7 @@ def rtsp_reason(url, timeout=5.0):
     if p.scheme != "rtsp": return ""
     try: host, port = p.hostname, p.port or 554
     except ValueError: return "the port in the address isn't a number"
-    clean = urllib.parse.urlunsplit((p.scheme, p.netloc.rpartition("@")[2], p.path, p.query, "")); md = lambda x: hashlib.md5(x.encode()).hexdigest()
+    clean = urllib.parse.urlunsplit((p.scheme, p.netloc.rpartition("@")[2], p.path, p.query, ""))
     def ask(sock, n, auth=""):
         sock.sendall(f"DESCRIBE {clean} RTSP/1.0\r\nCSeq: {n}\r\nAccept: application/sdp\r\n{auth}\r\n".encode()); d = b""
         while b"\r\n\r\n" not in d and len(d) < 65536:
@@ -119,14 +226,8 @@ def rtsp_reason(url, timeout=5.0):
             code, t = ask(so, 1)
             if code == 401:
                 if not p.username: return "the camera wants a user name and password"
-                u, w = un(p.username), un(p.password or ""); m = re.search(r"WWW-Authenticate:\s*Digest ([^\r\n]*)", t, re.I)
-                if m and "sha" in m[1].lower(): return ""
-                if m:
-                    a = dict(re.findall(r'(\w+)="([^"]*)"', m[1])); h2 = md("DESCRIBE:" + clean); qop = "auth" in a.get("qop", "").split(",")
-                    mid = f"{a.get('nonce', '')}:" + ("00000001:0a4f113b:auth:" if qop else "")
-                    realm, nonce = a.get("realm", ""), a.get("nonce", ""); resp = md(md(f"{u}:{realm}:{w}") + ":" + mid + h2)
-                    auth = (f'Authorization: Digest username="{u}", realm="{realm}", nonce="{nonce}", uri="{clean}", response="{resp}"'
-                            + (', qop=auth, nc=00000001, cnonce="0a4f113b"' if qop else "") + (f', opaque="{a["opaque"]}"' if "opaque" in a else "") + "\r\n")
+                u, w = un(p.username), un(p.password or ""); c = challenge(t)
+                if c: auth = answer(c, u, w, "DESCRIBE", clean)
                 else: auth = "Authorization: Basic " + base64.b64encode(f"{u}:{w}".encode()).decode() + "\r\n"
                 code, t = ask(so, 2, auth)
                 if code == 401: return "wrong user name or password. Some makes need a separate camera account made in their app"
@@ -164,20 +265,56 @@ def parse_probe_match(data, ip):
     sc = dict((s.rsplit("/", 2)[-2], urllib.parse.unquote(s.rsplit("/", 1)[-1])) for s in _text(root, "Scopes").split() if s.count("/") >= 4)
     return dict(host=ip, xaddr=urls[0], name=sc.get("name", ""), model=sc.get("hardware", ""))
 
-def discover(timeout=4.0, address=("239.255.255.250", 3702)):
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)   # this network only
-    found = {}
+def my_addresses():
+    """This computer's own IPv4 addresses, the one it reaches the network with first."""
+    out = []
     try:
-        msg = _PROBE.format(id=uuid.uuid4()).encode(); end = time.monotonic() + timeout; again = 0
-        while (left := end - time.monotonic()) > 0:
-            if again < 3 and time.monotonic() >= end - timeout + again * 0.5: s.sendto(msg, address); again += 1     # UDP gets lost
-            s.settimeout(min(left, 0.25))
-            try: data, (ip, _) = s.recvfrom(65535)
-            except (socket.timeout, TimeoutError): continue
-            m = parse_probe_match(data, ip)
-            if m: found[ip] = m
-    finally: s.close()
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as x: x.connect(("192.0.2.1", 9)); out.append(x.getsockname()[0])      # sends nothing
+    except OSError: pass
+    try: out += socket.gethostbyname_ex(socket.gethostname())[2]
+    except OSError: pass
+    return [ip for ip in dict.fromkeys(out) if not ip.startswith("127.") and ip != "0.0.0.0"]
+
+def discover(timeout=4.0, address=("239.255.255.250", 3702)):
+    """Asked from every network card: with a VPN or both cable and Wi-Fi, the default one is often the wrong one."""
+    S, found, err = [], {}, None
+    for ip in my_addresses() or [None]:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)   # this network only
+        try:
+            if ip: s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(ip))
+            s.setblocking(False); S.append(s)
+        except OSError as e: err = e; s.close()
+    try:
+        msg = _PROBE.format(id=uuid.uuid4()).encode(); end = time.monotonic() + timeout; again = sent = 0
+        while S and (left := end - time.monotonic()) > 0:
+            if again < 3 and time.monotonic() >= end - timeout + again * 0.5:                  # UDP gets lost
+                again += 1
+                for s in S:
+                    try: s.sendto(msg, address); sent += 1
+                    except OSError as e: err = e
+                if not sent: raise err
+            for s in select.select(S, [], [], min(left, 0.25))[0]:
+                try: data, (ip, _) = s.recvfrom(65535)
+                except OSError: continue                                                    # Windows reports a refused earlier packet here
+                m = parse_probe_match(data, ip)
+                if m: found[ip] = m
+        if not S and err: raise err
+    finally: [s.close() for s in S]
     return sorted(found.values(), key=lambda m: socket.inet_aton(m["host"]))
+
+def video_ports(timeout=0.8, nets=None):
+    """Addresses on this computer's own private network (its /24) with the usual video port open: cameras with ONVIF switched off.
+    Only a connection is opened and closed; nothing is asked and no password is tried."""
+    hosts = []; mine = my_addresses()
+    for ip in nets or mine:
+        n = ipaddress.ip_network(ip + "/24", strict=False)
+        if n.is_private: hosts += [str(h) for h in n.hosts() if str(h) not in mine]
+    with ThreadPoolExecutor(128) as ex: ok = list(ex.map(lambda h: bool(open_ports_quick(h, timeout)), hosts))
+    return [h for h, y in zip(hosts, ok) if y]
+
+def open_ports_quick(host, timeout):
+    try: socket.create_connection((host, RTSP_PORTS[0]), timeout).close(); return True
+    except OSError: return False
 
 class CameraError(RuntimeError): pass
 
@@ -223,7 +360,11 @@ def stream_uris(xaddr, user=None, password=None):
                          '<Transport xmlns="http://www.onvif.org/ver10/schema"><Protocol>RTSP</Protocol></Transport></StreamSetup>'
                          f'<ProfileToken>{escape(tok)}</ProfileToken></GetStreamUri>', user, password, off)
         uri = _text(r, "Uri")
-        if not uri.startswith(("rtsp://", "rtsps://")) or urllib.parse.urlsplit(uri).hostname != host: continue
+        if not uri.startswith(("rtsp://", "rtsps://")): continue
+        try: u = urllib.parse.urlsplit(uri); port = u.port
+        except ValueError: continue
+        if u.hostname != host:              # an old or inside address: ask the camera we are talking to, never send the login to another machine
+            uri = urllib.parse.urlunsplit((u.scheme, host + (f":{port}" if port else ""), u.path, u.query, ""))
         out.append(dict(profile=tok, width=int(_text(enc, "Width") or 0), height=int(_text(enc, "Height") or 0), codec=_text(enc, "Encoding"), uri=uri))
     return sorted(out, key=lambda s: -s["width"] * s["height"])
 

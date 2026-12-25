@@ -15,8 +15,8 @@ def h264(path_or_src, seconds=4, fps=15, size="640x360", gop=15, hevc=False):
     return frames
 
 class RtspCam:
-    def __init__(self, frames, fps=15, user=None, password=None, tcp=True, path="/live", hevc=False):
-        me = self; self.hevc = hevc; self.frames, self.fps, self.user, self.password, self.tcp, self.path, self.on = frames, fps, user, password, tcp, path, True
+    def __init__(self, frames, fps=15, user=None, password=None, tcp=True, path="/live", hevc=False, offer=('Digest realm="cam", nonce="n0nce"',)):
+        me = self; self.offer = "".join(f"WWW-Authenticate: {o}\r\n" for o in offer); self.hevc = hevc; self.frames, self.fps, self.user, self.password, self.tcp, self.path, self.on = frames, fps, user, password, tcp, path, True
         self.logins_refused = 0; self.plays = 0; self.socks = set()
         class H(socketserver.StreamRequestHandler):
             def handle(h): me.socks.add(h.connection); me._serve(h)
@@ -36,7 +36,9 @@ class RtspCam:
 
     def _ok(self, req, head):
         if not self.user: return True
-        a = dict(re.findall(r'(\w+)="([^"]*)"', head.get("authorization", ""))); md = lambda s: hashlib.md5(s.encode()).hexdigest()
+        au = head.get("authorization", ""); a = dict(re.findall(r'(\w+)="([^"]*)"', au)); sha = "SHA-256" in au
+        if (sha and "SHA-256" not in self.offer) or (not sha and self.offer.count("Digest") == self.offer.count("SHA-256")): return False
+        md = lambda s: (hashlib.sha256 if sha else hashlib.md5)(s.encode()).hexdigest()
         return a.get("username") == self.user and a.get("response") == md(f"{md(f'{self.user}:cam:{self.password}')}:n0nce:{md(req[0] + ':' + a.get('uri', ''))}")
     def _serve(self, h):
         if self.on is False: return
@@ -53,9 +55,9 @@ class RtspCam:
                     with lock: h.wfile.write((f"RTSP/1.0 {code}\r\nCSeq: {head.get('cseq', 0)}\r\n{extra}" + (f"Content-Length: {len(body)}\r\n" if body else "") + f"\r\n{body}").encode())
                 m = req[0]
                 if m == "OPTIONS": reply(extra="Public: OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN\r\n"); continue
-                if not self._ok(req, head): self.logins_refused += 1; reply("401 Unauthorized", 'WWW-Authenticate: Digest realm="cam", nonce="n0nce"\r\n'); continue
+                if not self._ok(req, head): self.logins_refused += 1; reply("401 Unauthorized", self.offer); continue
                 if m == "DESCRIBE":
-                    if self.path not in req[1]: reply("404 Not Found"); continue
+                    if not req[1].split("127.0.0.1", 1)[-1].partition("/")[2] == self.path.lstrip("/"): reply("404 Not Found"); continue
                     reply(extra="Content-Type: application/sdp\r\n", body="v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=cam\r\nt=0 0\r\nm=video 0 RTP/AVP 96\r\nc=IN IP4 0.0.0.0\r\n" + ("a=rtpmap:96 H265/90000\r\n" if self.hevc else "a=rtpmap:96 H264/90000\r\na=fmtp:96 packetization-mode=1\r\n") + "a=control:track1\r\n")
                 elif m == "SETUP":
                     t = head.get("transport", "")

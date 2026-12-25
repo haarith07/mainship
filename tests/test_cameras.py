@@ -93,7 +93,16 @@ def test_onvif_streams():
     f = FakeOnvif(); st = C.stream_uris(f.url, "admin", "right")
     assert [s["profile"] for s in st] == ["main", "sub"] and st[0]["uri"] == "rtsp://127.0.0.1/main"
     with pytest.raises(C.CameraError, match="password"): C.stream_uris(f.url, "admin", "wrong")
-    assert C.stream_uris(FakeOnvif("elsewhere.example").url, "admin", "right") == []          # never send the login to another machine
+    st = C.stream_uris(FakeOnvif("10.0.0.9:8554").url, "admin", "right")                         # names an old address: the login still goes to the camera we asked
+    assert [x["uri"] for x in st] == ["rtsp://127.0.0.1:8554/main", "rtsp://127.0.0.1:8554/sub"]
+
+def test_addresses_as_people_type_them():
+    T = C.tidy_url
+    assert T("rtsp://admin:p@ss/w#1?@192.168.1.20:554/live") == "rtsp://admin:p%40ss%2Fw%231%3F@192.168.1.20:554/live"
+    assert T(" rtsp://admin:p%40ss@cam/a?b=1&c=2 ") == "rtsp://admin:p%40ss@cam/a?b=1&c=2"      # already escaped: left alone
+    assert T("rtsp://192.168.1.20/live") == "rtsp://192.168.1.20/live" and T("0") == "0" and T("rtsps://10.0.0.2:7441/AbC?enableSrtp") == "rtsps://10.0.0.2:7441/AbC?enableSrtp"
+    assert C.tidy_host("http://192.168.1.20/login.htm") == ("192.168.1.20", None) and C.tidy_host(" 192.168.1.20:8554 ") == ("192.168.1.20", 8554)
+    g = C.guesses("h", 554, "u", "p@", 2); assert len(g) == len(set(g)) and "rtsp://u:p%40@h:554/Streaming/Channels/201" in g and "rtsp://u:p%40@h:554/Preview_02_main" in g
 
 def test_add_camera(tmp_path, capsys):
     p = tmp_path / "site.yaml"; p.write_text("name: t\ncameras:   # list\n  # first\n  - id: a\n    source: 0\n"); cam = MjpegCam()

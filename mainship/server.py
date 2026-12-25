@@ -169,14 +169,16 @@ def create_app(engine):
         have = {urllib.parse.urlsplit(str(c.get("source"))).hostname for c in engine.cfg.get("cameras") or []}
         try: found = cameras.discover(4.0)
         except OSError: raise HTTPException(503, "this computer is not on a network that can be searched")
-        return dict(found=[dict(host=m["host"], name=m["name"][:60], model=m["model"][:60], added=m["host"] in have) for m in found])
+        out = [dict(host=m["host"], name=m["name"][:60], model=m["model"][:60], added=m["host"] in have) for m in found]
+        quiet = [h for h in cameras.video_ports() if h not in {m["host"] for m in found}]          # ONVIF off, but the video port is open
+        return dict(found=out + [dict(host=h, name="", model="", added=h in have) for h in quiet])
     @app.post("/api/setup/cameras")
     def cam_add(b: NewCamera, u=Depends(need("admin"))):
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", b.name): raise HTTPException(400, "name: letters, numbers, - and _ only")
         if any(c.id == b.name for c in engine.cams): raise HTTPException(400, "there is already a camera with that name")
-        host, url = b.host.strip(), b.url.strip()
+        host, url = b.host.strip(), cameras.tidy_url(b.url)
         if url and not re.fullmatch(r"\d{1,2}|(rtsps?|https?)://\S+", url): raise HTTPException(400, "stream address must start with rtsp:// or http://, or be a webcam number")
-        if not url and not re.fullmatch(r"[A-Za-z0-9.-]{1,253}", host): raise HTTPException(400, "camera address: something like 192.168.1.20")
+        if not url and not re.fullmatch(r"[A-Za-z0-9.-]{1,253}", cameras.tidy_host(host)[0]): raise HTTPException(400, "camera address: something like 192.168.1.20")
         if b.fov is not None and not 1 <= b.fov <= 170: raise HTTPException(400, "field of view: between 1 and 170 degrees")
         pos = None; az = 0.0
         if any(v is not None for v in (b.lat, b.lon, b.azimuth)):

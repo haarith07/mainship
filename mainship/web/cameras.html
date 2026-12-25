@@ -35,7 +35,7 @@ details{border-top:1px solid var(--line);margin-top:20px;padding-top:14px}summar
     <label for="host">Camera address</label><input id="host" placeholder="192.168.1.20" spellcheck="false">
     <div class="two"><div><label for="user">Camera user name</label><input id="user" autocomplete="off" spellcheck="false"></div>
     <div><label for="pass">Camera password</label><input id="pass" type="password" autocomplete="new-password"></div></div>
-    <p style="margin-top:8px">This is the camera's own login, not your mainship login. A view-only one is best.</p>
+    <p style="margin-top:8px">This is the camera's own login, not your mainship login. Some makes, such as Tapo, need a separate camera account made in their app first.</p>
     <label for="name">Name it</label><input id="name" required maxlength="40" pattern="[A-Za-z0-9_\-]+" placeholder="north_gate" title="Letters, numbers, - and _ only">
     <details><summary>It wasn't found, or it's on a recorder</summary>
       <div class="two"><div><label for="make">Make</label><select id="make"><option value="">Find out automatically</option><option value="amcrest">Amcrest</option><option value="axis">Axis</option><option value="bosch">Bosch</option><option value="dahua">Dahua</option><option value="foscam">Foscam</option><option value="hanwha">Hanwha</option><option value="hikvision">Hikvision</option><option value="reolink">Reolink</option><option value="tapo">Tapo</option><option value="ubiquiti">Ubiquiti</option><option value="uniview">Uniview</option><option value="vivotek">Vivotek</option></select></div>
@@ -58,16 +58,16 @@ const say=(t,c)=>{$('msg').textContent=t;$('msg').className=c||''};
 async function call(opt){const r=await fetch('/api/setup/cameras',opt);if(r.status===401){location.href='/login';throw Error('Sign in again')}
   const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(typeof j.detail==='string'?j.detail:'Check what you typed');return j}
 $('find').onclick=async()=>{$('find').disabled=true;$('find').textContent='Looking…';$('found').textContent='';
-  try{const j=await call();if(!j.found.length){const p=document.createElement('p');p.style.marginTop='12px';p.textContent="None answered. Some cameras have ONVIF switched off (often under Network, then Integration). You can still type the address below.";$('found').append(p)}
+  try{const j=await call();if(!j.found.length){const p=document.createElement('p');p.style.marginTop='12px';p.textContent="None found. Check the camera is on and on this network, and switch on RTSP or ONVIF in its own app. You can also type its address below. Battery cameras and Ring, Blink or Nest usually can't be used.";$('found').append(p)}
     for(const c of j.found){const b=document.createElement('button');b.type='button';const n=document.createElement('span'),h=document.createElement('small');
-      n.textContent=[c.name,c.model].filter(Boolean).join(' ')||'Camera';h.textContent=c.host+(c.added?' · added':'');b.append(n,h);
+      n.textContent=[c.name,c.model].filter(Boolean).join(' ')||'Camera or recorder';h.textContent=c.host+(c.added?' · added':'');b.append(n,h);
       b.onclick=()=>{document.querySelectorAll('#found button').forEach(x=>x.classList.toggle('on',x===b));$('host').value=c.host;$('url').value='';$('user').focus()};$('found').append(b)}
   }catch(e){$('found').textContent=e.message}$('find').disabled=false;$('find').textContent='Find cameras on this network'};
 $('cam0').onclick=()=>{$('url').value='0';$('host').value='';$('user').value=$('pass').value='';if(!$('name').value)$('name').value='webcam';$('f').requestSubmit()};
 const num=id=>{const v=$(id).value.trim().replace(',','.');if(!v)return null;if(isNaN(+v))throw Error('Field of view and position: numbers only');return +v};
 $('f').onsubmit=async e=>{e.preventDefault();clearInterval(poll);$('shot').style.display='none';
   if(!$('host').value.trim()&&!$('url').value.trim()){say('Type the camera address, or pick one from the list.','bad');return}
-  $('go').disabled=true;say('Connecting. This can take up to 30 seconds…');
+  $('go').disabled=true;say('Connecting. This can take up to a minute…');
   try{const j=await call({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('name').value.trim(),host:$('host').value.trim(),url:$('url').value.trim(),
       make:$('make').value,channel:+$('ch').value||1,username:$('user').value.trim(),password:$('pass').value,lat:num('lat'),lon:num('lon'),azimuth:num('az'),height:num('ht'),fov:num('fov')})});
     say(`${j.id} is added and being watched. ${j.width}×${j.height}, ${Math.round(j.fps)} frames a second.`,'ok');$('pass').value='';$('name').value='';

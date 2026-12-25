@@ -53,3 +53,41 @@ def test_added_from_the_command_line(frames, tmp_path, capsys):
     finally: c.close()
     out = capsys.readouterr(); assert "p@ss" not in out.out + out.err and "p%40ss" not in out.out + out.err
     assert yaml.safe_load(p.read_text())["cameras"][0]["width"] == 640
+
+@pytest.mark.parametrize("make,path", [("hikvision", "/Streaming/Channels/101"), ("dahua", "/cam/realmonitor?channel=1&subtype=0"), ("reolink, older", "/h264Preview_01_main"), ("reolink, newer", "/Preview_01_main"),
+                                       ("tapo", "/stream1"), ("axis", "/axis-media/media.amp"), ("uniview", "/unicast/c1/s0/live"), ("hanwha", "/profile2/media.smp"), ("no-name", "/11")])
+def test_found_without_naming_the_make(frames, make, path):
+    c = RtspCam(frames, user="admin", password=PW, path=path)
+    try:
+        src, w, h, fps = L.connect(host=f"127.0.0.1:{c.port}", user="admin", password=PW); assert (w, h) == (640, 360) and src.endswith(path)
+        n = c.logins_refused
+        with pytest.raises(C.CameraError, match="wrong user name"): L.connect(host=f"127.0.0.1:{c.port}", user="admin", password="nope")
+        assert c.logins_refused - n <= 2                      # the first question without a login, and ONE wrong password: never locks the account
+    finally: c.close()
+
+def test_recorder_channel_and_unknown_camera(frames):
+    c = RtspCam(frames, path="/Streaming/Channels/301")
+    try:
+        assert L.connect(host=f"127.0.0.1:{c.port}", channel=3)[0].endswith("/301")
+        with pytest.raises(C.CameraError, match="doesn't use a stream address"): L.connect(host=f"127.0.0.1:{c.port}", channel=2)
+    finally: c.close()
+
+MD5, SHA, BASIC = 'Digest realm="cam", nonce="n0nce"', 'Digest realm="cam", algorithm=SHA-256, nonce="n0nce"', 'Basic realm="cam"'
+@pytest.mark.parametrize("offer", [(MD5, SHA), (SHA, MD5), (MD5, BASIC), (SHA,)])
+def test_cameras_that_offer_several_logins(frames, offer):
+    c = RtspCam(frames, user="admin", password=PW, offer=offer)
+    try:
+        src = L.connect(url=c.url, user="admin", password=PW)[0]; assert "127.0.0.1:%d" % c.port in src        # the camera's own address is saved, not the door's
+        with pytest.raises(C.CameraError, match="wrong user name"): L.connect(url=c.url, user="admin", password="nope")
+    finally: c.close()
+
+def test_newer_login_keeps_playing_and_comes_back(frames):
+    c = RtspCam(frames, user="admin", password=PW, offer=(SHA,)); s = C.LiveSource(C.with_login(c.url, "admin", PW), max_wait=1.0); s.start()
+    try:
+        assert wait(lambda: s.frames > 40); c.cut(); assert wait(lambda: s.state == "no signal"); n = s.frames; c.back(); assert wait(lambda: s.frames > n + 20)
+    finally: s.close(); c.close()
+
+def test_pasted_address_with_an_awkward_password(frames):
+    pw = "p@ss/w#1?&%:x"; c = RtspCam(frames, user="admin", password=pw)
+    try: assert L.connect(url=c.url.replace("://", f"://admin:{pw}@"))[1] == 640
+    finally: c.close()

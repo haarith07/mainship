@@ -23,22 +23,61 @@ def probe(source, timeout_s=10.0, measure_s=1.5):
     fps = n / max(time.monotonic() - t0 - 0.5, 0.1) if n else 0.0
     cap.release(); return (shape[1], shape[0], fps) if shape is not None else None
 
+NO_LINK = ("Battery cameras and ones that only work through their maker's cloud (Ring, Blink, Nest) usually have no video link mainship can use")
+
+def _play(tries, say):
+    """The first address that really gives a picture, and why the last one didn't."""
+    why = ""
+    for src in tries:
+        r = probe(src)
+        if r: return (C.normalise(src), *r), ""
+        why = C.rtsp_reason(src) if isinstance(src, str) else ""; say(f"  no picture from {C.hide_login(src)}: {why or 'unknown reason'}")
+        if why.startswith("wrong user"): break                    # more tries would lock the account
+    return None, why
+
+def _find_stream(host, port, channel, user, password, onvif_url, say):
+    """Nobody said what make it is: ask by ONVIF on the usual ports, then try the addresses common makes use."""
+    login = ""; heard = False
+    asks = [onvif_url] if onvif_url else [m["xaddr"] for m in C.discover(2.0) if m["host"] == host] if channel == 1 else []
+    web = [] if onvif_url else C.open_ports(host, C.ONVIF_PORTS); asks += [f"http://{host}:{p}/onvif/device_service" for p in web]
+    for x in dict.fromkeys(a.replace(f"{host}/", f"{host}:80/") for a in asks):
+        try: st = C.stream_uris(x, user, password)
+        except C.CameraError as e:
+            say(f"  ONVIF at {x}: {e}"); heard |= "HTTP" in str(e)
+            if "wrong user" in str(e): login = str(e); break
+            continue
+        if channel == 1 and st:
+            for z in st: say(f"  stream {z['profile']}: {z['width']}x{z['height']} {z['codec']}")
+            r, why = _play([C.with_login(z["uri"], user, password) for z in st], say)
+            if r: return r
+            if why.startswith("wrong user"): raise C.CameraError(why)
+        heard = True; break
+    ports = [port] if port else C.open_ports(host, C.RTSP_PORTS)
+    for p in ports:
+        for src in C.guesses(host, p, user, password, channel):
+            why = C.rtsp_reason(src, 4.0)
+            if why.startswith(("wrong user", "the camera wants a user", "the camera refused", "the camera is busy")): raise C.CameraError(why)
+            if why.startswith(("nothing answers", "something is at", "that address")): break
+            if why: continue
+            r = probe(src)
+            if r: say(f"  found by trying: {C.hide_login(src)}"); return (src, *r)
+    if login: raise C.CameraError(login + ". Some makes need a separate camera account made in their app")
+    if ports: raise C.CameraError("the camera is there, but it doesn't use a stream address mainship knows. Search for your model's RTSP address and paste it under \"It wasn't found\"")
+    if web or heard: raise C.CameraError("something is at that address, but its video link is off. Switch on RTSP or ONVIF in the camera's own app or web page. " + NO_LINK)
+    raise C.CameraError("nothing answers at that address. Check that the camera is on, on the same network as this computer, and that the address is right. " + NO_LINK)
+
 def connect(host=None, url=None, make=None, channel=1, user=None, password=None, onvif_url=None, say=lambda m: None):
     """Find a stream that gives a picture -> (source, width, height, frames per second). Raises CameraError."""
     try:
-        if url is not None: tries = [C.with_login(url, user, password)]
-        elif make: tries = [C.stream_url(make, host, user, password, channel)]
+        if url is not None: tries = [C.with_login(C.tidy_url(url), user, password)]
         else:
-            xaddr = onvif_url or next((m["xaddr"] for m in C.discover(2.0) if m["host"] == host), f"http://{host}/onvif/device_service")
-            st = C.stream_uris(xaddr, user, password)
-            for x in st: say(f"  stream {x['profile']}: {x['width']}x{x['height']} {x['codec']}")
-            tries = [C.with_login(x["uri"], user, password) for x in st]
-            if not tries: raise C.CameraError("the camera has no RTSP stream mainship can use")
+            host, port = C.tidy_host(host)
+            if not make: return _find_stream(host, port, channel, user, password, onvif_url, say)
+            tries = [C.stream_url(make, host, user, password, channel, port or 554)]
+            if make.lower() == "reolink": tries.append(tries[0].replace("/h264Preview_", "/Preview_"))      # newer models
     except ValueError as e: raise C.CameraError(str(e)) from None
-    for src in tries:
-        r = probe(src)
-        if r: return (C.normalise(url) if url is not None and not user else src, *r)
-        why = C.rtsp_reason(src) if isinstance(src, str) else ""; say(f"  no picture from {C.hide_login(src)}: {why or 'unknown reason'}")
+    r, why = _play(tries, say)
+    if r: return r
     raise C.CameraError(why or "no picture. Check the address, the login and that RTSP is switched on")
 
 def add(a, password=None):
