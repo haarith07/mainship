@@ -5,6 +5,8 @@
 - New opening screen: an eye drawn in code characters follows a drone, locks on, and turns into the logo. It plays each time the console is opened (7.7 s), not on a refresh; any
   key, click or open alert ends it.
 - The console says "Possible drone on <camera>: checking" while it is still deciding, instead of "Sky clear".
+- Close drones: the box now goes round the whole drone. It used to shrink onto one motor or leg.
+- Close drones are no longer taken for birds when the detector's box changes size, and get one box instead of two or three, also when they lie across two parts of a large picture.
 - The ALERTS number counts every open alert. It could drop to 0 while an alert was still waiting for an answer.
 
 ## 0.1.1 (24 December 2026)

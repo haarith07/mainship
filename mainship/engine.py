@@ -191,16 +191,30 @@ class CameraWorker(threading.Thread):
         if frame.shape[1] != self.cam.width or frame.shape[0] != self.cam.height:
             self.cam.width, self.cam.height = frame.shape[1], frame.shape[0]
         self.last_frame = frame
+        if self._snug: dets = self._fitted(dets, frame)
         self.tracker.update(t, dets); self._n += 1
         snap = {}
         for tr in self.tracker.live(t):
             if t - tr.last_t > max(0.4, 1.5 * self.tracker.interval): continue
-            if self._snug and tr.last_t == t: tr.last.fit = snug(frame, tr.last.xyxy())
             snap[tr.id] = (tr.last_t, tr.last, analyse(tr, self.tracker.interval), [(round((b[0] + b[2]) / 2), round((b[1] + b[3]) / 2)) for b in (h[1].shown() for h in tr.hist[-40:])])
         with self.lock: self.snapshot = snap
         self.status.update(dets=len(dets), slow=self.tracker.interval * FLAP_MIN_SAMPLES > FLAP_WINDOW_S); now = time.monotonic()
         if now - self._tp > 1: self.status["fps"] = round(self._n / (now - self._tp), 1); self._n = 0; self._tp = now
         if not self._own_picture and now - self._last_prev > 0.25: self._preview(frame, snap); self._last_prev = now
+
+    @staticmethod
+    def _fitted(dets, frame):
+        """Fit every box to its object. Two boxes that fit the same object are one object (a close drone got two tracks)."""
+        area = lambda b: (b[2] - b[0]) * (b[3] - b[1]); out = []
+        for d in dets: d.fit = snug(frame, d.xyxy())
+        for d in sorted(dets, key=lambda d: -area(d.shown())):               # biggest first: a box round half the drone goes into the one round all of it
+            b = d.shown(); same = None
+            for o in out:
+                a = o.shown(); over = max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
+                if over > 0.6 * area(b) and (o.fit or d.fit is None): same = o; break       # o never fitted: maybe a loose box round two things
+            if same is None: out.append(d)
+            elif d.conf > same.conf: same.conf = d.conf
+        return out
 
     def _show(self, src):
         """The console's live picture: drawn from the camera itself, so it stays smooth however slow the detector is."""

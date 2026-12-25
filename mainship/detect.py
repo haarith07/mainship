@@ -41,8 +41,38 @@ def nms(boxes, thr=0.45):
         ix0, iy0 = np.maximum(a[0], r[:, 0]), np.maximum(a[1], r[:, 1]); ix1, iy1 = np.minimum(a[2], r[:, 2]), np.minimum(a[3], r[:, 3])
         inter = np.clip(ix1 - ix0, 0, None) * np.clip(iy1 - iy0, 0, None)
         small = np.minimum((a[2] - a[0]) * (a[3] - a[1]), (r[:, 2] - r[:, 0]) * (r[:, 3] - r[:, 1]))
-        b = r[(ov < thr) & (inter / (small + 1e-9) < 0.8)]
+        b = r[(ov < thr) & (inter / (small + 1e-9) < 0.6)]     # 0.8 let two boxes of different size through for one close drone: two tracks
     return np.array(keep)
+
+def seams(boxes, parts, near=4):
+    """A big object lying across the edge of a part gets one box per half, meeting exactly at that edge. Make them one box again."""
+    if len(boxes) < 2 or not parts: return boxes
+    E = [sorted({v for x, _, w, _ in parts for v in (x, x + w)}), sorted({v for _, y, _, h in parts for v in (y, y + h)})]
+    B = [np.array(b, float) for b in boxes]; again = True
+    while again:
+        again = False
+        for i, a in enumerate(B):
+            for j, b in enumerate(B):
+                if i == j: continue
+                for ax in (0, 1):                                                              # side by side, then one above the other
+                    o = 1 - ax; over = min(a[2 + o], b[2 + o]) - max(a[o], b[o])
+                    if abs(a[2 + ax] - b[ax]) > near or over < 0.5 * min(a[2 + o] - a[o], b[2 + o] - b[o]): continue
+                    if not any(abs(e - a[2 + ax]) <= near and abs(e - b[ax]) <= near for e in E[ax]): continue
+                    k = a if a[4] >= b[4] else b; m = k.copy(); m[:2] = np.minimum(a[:2], b[:2]); m[2:4] = np.maximum(a[2:4], b[2:4])
+                    B = [q for n, q in enumerate(B) if n not in (i, j)] + [m]; again = True; break
+                if again: break
+            if again: break
+    def half(a):                                                # stops at a part's edge, and a surer box across that edge covers most of it
+        for ax in (0, 1):
+            for side in (ax, ax + 2):
+                e = min(E[ax], key=lambda e: abs(e - a[side]))
+                if abs(e - a[side]) > near: continue
+                for b in B:
+                    if b is a or b[4] < a[4] or not b[ax] + near < e < b[ax + 2] - near: continue
+                    over = max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
+                    if over > 0.4 * (a[2] - a[0]) * (a[3] - a[1]): return True
+        return False
+    return np.array([b for b in B if not half(b)])
 
 def crop(frame, b, out=96):
     H, W = frame.shape[:2]; cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2; s = max(b[2] - b[0], b[3] - b[1]) * 2 + 8
@@ -82,7 +112,7 @@ class TiledDetector(Detector):
             if len(b) == 0: continue
             b = np.array(b, float).reshape(-1, 5); b[:, [0, 2]] += x; b[:, [1, 3]] += y
             out.append(b)
-        return nms(np.concatenate(out)) if out else np.zeros((0, 5))
+        return seams(nms(np.concatenate(out)), T) if out else np.zeros((0, 5))
     def __call__(self, frame, only=None):
         boxes = self._boxes(frame, only); dets = []
         probs = self._classify([crop(frame, b) for b in boxes]) if (self.cls and len(boxes)) else [None] * len(boxes)

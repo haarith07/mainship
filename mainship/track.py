@@ -8,6 +8,7 @@ CONFIRM_S = 1.5        # seconds of continuous track before an alert is allowed
 MAX_MISS_S = 1.0       # how long a track survives without detections
 FLAP_THRESHOLD = 0.15  # see analyse(); tune on real footage
 FLAP_WINDOW_S = 4.0
+SIZE_JUMP = 0.6         # log of the area: no box between one size and 1.8 times that = two kinds of box, see _one_size
 FLAP_MIN_SAMPLES = 30
 TYPE_MIN_SIZE_PX = 12   # type votes only from blobs at least this big. Measured (test range, det_rfdetr_v4 + cls_types):
                         # far drones are 5-7 px, and there the classifier answers 'fixed_wing_recon' for everything
@@ -62,6 +63,17 @@ def _smooth(x, k=5):
     xp = np.pad(x, ((k // 2, k // 2), (0, 0)), mode="edge")
     return np.stack([np.convolve(xp[:, i], np.ones(k) / k, "valid") for i in range(x.shape[1])], 1)
 
+def _one_size(area):
+    """The detector sometimes switches between a box that fits and one several times too big around the same object (close drones, v0.1).
+    That jump is the detector's doing, not wings: put both groups on one scale. Wing-beats have every size in between, so no gap: left alone."""
+    s = np.sort(np.log(np.maximum(area, 1e-6)))
+    gaps = np.diff(s); k = int(gaps.argmax())
+    if gaps[k] < SIZE_JUMP: return area
+    big = np.log(np.maximum(area, 1e-6)) > (s[k] + s[k + 1]) / 2
+    out = area.astype(float).copy()
+    for m in (big, ~big): out[m] /= np.median(area[m])
+    return out
+
 def analyse(tr, interval=0.0):
     """Behaviour + type verdict for one track. interval: seconds between the frames this camera really gets looked at."""
     t = np.array([h[0] for h in tr.hist]); D = [h[1] for h in tr.hist]
@@ -93,7 +105,7 @@ def analyse(tr, interval=0.0):
     area = (wh[:, 0] * wh[:, 1])[recent]
     flap = 0.0
     if size >= FLAP_MIN_SIZE_PX and len(area) >= FLAP_MIN_SAMPLES:
-        resid = area - _smooth(area[:, None], 7)[:, 0]
+        area = _one_size(area); resid = area - _smooth(area[:, None], 7)[:, 0]
         flap = float(np.std(resid) / max(np.mean(area), 1e-6))
     rel = speed / max(size, 1)
     if nd > 0.5: p = "classifier: not a drone"

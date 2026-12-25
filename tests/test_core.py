@@ -48,6 +48,29 @@ def test_bird_rejected():
         w = 16 * (1 + .35 * np.sin(2 * np.pi * 4 * f / 15)); trk.update(f / 15, [Detection(200 + 3 * f, 200, w, 8, .5, "unknown", 0)])
     a = analyse(next(iter(trk.tracks.values()))); assert a["pattern"].startswith("flapping") and not a["confirmed"]
 
+def test_close_drone_is_not_called_a_bird_when_the_box_changes_size():
+    """Real case (public v0.1): the box flips between one that fits (110 px) and one far too big (300 px)."""
+    trk = Tracker(); r = np.random.default_rng(3)
+    for f in range(60):
+        big = r.random() < .35; w, h = ((305, 130) if big else (125, 82)) * r.normal(1, .05, 2)
+        trk.update(f / 10, [Detection(320 - 60 * big, 190 - 40 * big, w, h, .55, "drone", .55)])
+    a = [analyse(tr, .1) for tr in trk.tracks.values()]; assert len(a) == 1 and a[0]["confirmed"] and not a[0]["pattern"].startswith("flapping")
+
+def test_one_close_drone_two_boxes_is_one():
+    from mainship.detect import nms
+    assert len(nms(np.array([[249., 131, 393, 210, .39], [98, 64, 380, 194, .35]]))) == 1
+    assert len(nms(np.array([[100., 100, 140, 130, .6], [130, 105, 170, 135, .5]]))) == 2      # two drones side by side stay two
+
+def test_drone_cut_in_half_by_a_part_edge_is_one_box():
+    from mainship.detect import seams, tiles
+    T = tiles(1280, 720)
+    out = seams(np.array([[521., 326, 640, 468, .77], [641, 305, 761, 467, .69]]), T); assert out.tolist() == [[521, 305, 761, 468, .77]]
+    assert len(seams(np.array([[300., 326, 400, 468, .77], [401, 305, 500, 467, .69]]), T)) == 2      # touching, but not at an edge: two objects
+    assert len(seams(np.array([[521., 100, 640, 168, .77], [641, 305, 761, 467, .69]]), T)) == 2
+    whole, rest = [512., 334, 731, 490, .94], [640., 335, 783, 489, .75]
+    assert seams(np.array([whole, rest]), T).tolist() == [whole]                                       # the cut-off half next to the whole drone
+    assert len(seams(np.array([whole, [660., 335, 803, 489, .75]]), T)) == 2                           # not cut by an edge: a second object
+
 def test_fusion_two_targets_two_cameras():
     F = Fuser([C1, C2]); rng = np.random.default_rng(1)
     paths = {1: lambda t: np.array([2500 - 40 * t, 1500.0, 250.0]), 2: lambda t: np.array([900 + 5 * np.sin(t), 1400.0, 120.0])}

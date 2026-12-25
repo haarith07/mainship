@@ -11,6 +11,23 @@ def test_loose_box_is_fitted():
         im = sky(); cv2.rectangle(im, (300, 200), (322, 210), colour, -1)
         b = snug(im, (180, 60, 450, 340)); assert b and abs((b[0] + b[2]) / 2 - 311) < 4 and abs((b[1] + b[3]) / 2 - 205) < 4 and 20 < b[2] - b[0] < 45
 
+def test_close_drone_is_boxed_whole():
+    """Real case: a hovering Phantom, 120 px wide. The box used to shrink onto one motor or leg."""
+    im = sky(); W = (245, 245, 245); D = (40, 40, 40)
+    cv2.rectangle(im, (300, 185), (350, 205), W, -1)                                           # body
+    for x in (268, 374): cv2.rectangle(im, (x, 176), (x + 10, 196), D, -1); cv2.line(im, (x + 5, 192), (325, 195), W, 5)      # motors on arms
+    for x in (305, 340): cv2.line(im, (x, 212), (x - 4, 236), W, 4)                             # legs
+    cv2.rectangle(im, (320, 212), (331, 222), D, -1)                                           # camera
+    for box in ((255, 170, 392, 242), (120, 90, 420, 225)):                                    # one that fits, one far too big that cuts the legs off
+        b = snug(im, box); assert b is None or (b[0] < 275 and b[2] > 375 and b[3] > 228), b
+    assert snug(im, (120, 90, 420, 225)) is not None
+
+def test_two_boxes_on_one_drone_make_one_track():
+    from mainship.engine import CameraWorker; from mainship.detect import Detection
+    im = sky(); cv2.rectangle(im, (300, 200), (322, 210), (30, 30, 30), -1); cv2.rectangle(im, (500, 100), (520, 109), (30, 30, 30), -1)
+    a, b, c = Detection(315, 200, 270, 200, .9), Detection(311, 205, 28, 16, .4), Detection(510, 104, 26, 15, .5)
+    out = CameraWorker._fitted([b, a, c], im); assert len(out) == 2 and c in out and max(d.conf for d in out) == .9     # same drone twice -> once; the other drone stays
+
 def test_unclear_or_already_tight_is_left_alone():
     im = sky(); assert snug(im, (180, 60, 450, 340)) is None             # nothing in there
     cv2.rectangle(im, (300, 200), (340, 220), (30, 30, 30), -1); assert snug(im, (296, 196, 344, 224)) is None
