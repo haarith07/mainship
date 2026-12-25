@@ -21,6 +21,8 @@ def test_close_drone_is_boxed_whole():
     for box in ((255, 170, 392, 242), (120, 90, 420, 225)):                                    # one that fits, one far too big that cuts the legs off
         b = snug(im, box); assert b is None or (b[0] < 275 and b[2] > 375 and b[3] > 228), b
     assert snug(im, (120, 90, 420, 225)) is not None
+    im = sky(); cv2.ellipse(im, (320, 200), (50, 26), 0, 0, 360, W, -1); cv2.rectangle(im, (326, 238), (334, 243), D, -1)       # a body, and one small loose piece under it
+    b = snug(im, (120, 90, 430, 235)); assert b and b[2] - b[0] > 80, b
 
 def test_two_boxes_on_one_drone_make_one_track():
     from mainship.engine import CameraWorker; from mainship.detect import Detection

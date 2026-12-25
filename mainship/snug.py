@@ -60,7 +60,7 @@ def _join(frame, one, view, bw0, bh0):
     h, w = g.shape; d = cv2.absdiff(g, cv2.medianBlur(g, max(9, min(int(0.7 * min(w, h)), 201)) | 1)); top = float(np.percentile(d, 99.9))
     n, _, st, _ = cv2.connectedComponentsWithStats((d >= max(10.0, 5 * (float(np.median(d)) + 1), 0.3 * top)).astype(np.uint8), connectivity=8)
     o = [(one[0] - x0) / z, (one[1] - y0) / z, (one[2] - one[0]) / z, (one[3] - one[1]) / z]
-    bx, by, bw, bh = _whole(o, st[1:n], least=4)
+    bx, by, bw, bh = _whole(o, st[1:n], least=4, reach=0.35)     # a leg is tiny, the body next to it is not
     if min(bx, by) <= 0 or bx + bw >= w or by + bh >= h or bw * bh * z * z > 1.2 * bw0 * bh0 or bw * bh < 1.5 * o[2] * o[3] or not _calm(d, bx, by, bw, bh, top): return one
     return (x0 + bx * z - 2, y0 + by * z - 2, x0 + (bx + bw) * z + 2, y0 + (by + bh) * z + 2)
 
@@ -71,13 +71,13 @@ def _calm(d, bx, by, bw, bh, top):
     ring = np.ones((b1 - b0, a1 - a0), bool); ring[max(by - b0, 0):by + bh - b0, max(bx - a0, 0):bx + bw - a0] = False
     return ring.sum() >= 20 and top >= 2.5 * (float(np.percentile(d[b0:b1, a0:a1][ring], 90)) + 4)
 
-def _whole(b, parts, least=9):
+def _whole(b, parts, least=9, reach=0.0):
     """A close drone falls apart into motors, legs and camera. Join everything near enough to be the same object."""
     x0, y0, x1, y1 = b[0], b[1], b[0] + b[2], b[1] + b[3]; left = [tuple(int(v) for v in p[:5]) for p in parts if p[4] >= least]; grew = True
     while grew:
         grew = False; gap = 0.5 * max(x1 - x0, y1 - y0) + 2
         for p in list(left):
-            if max(p[0] - x1, x0 - p[0] - p[2], p[1] - y1, y0 - p[1] - p[3]) <= gap:
+            if max(p[0] - x1, x0 - p[0] - p[2], p[1] - y1, y0 - p[1] - p[3]) <= max(gap, reach * max(p[2], p[3])):
                 left.remove(p); q = (min(x0, p[0]), min(y0, p[1]), max(x1, p[0] + p[2]), max(y1, p[1] + p[3]))
                 if q != (x0, y0, x1, y1): x0, y0, x1, y1 = q; grew = True
     return x0, y0, x1 - x0, y1 - y0
