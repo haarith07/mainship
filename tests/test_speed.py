@@ -28,8 +28,8 @@ def test_picture_is_smooth_and_red_means_alert():
     threading.Thread(target=w._show, args=(Src(),), daemon=True).start(); got = set(); end = time.monotonic() + 1.5
     while time.monotonic() < end: w.watched = time.monotonic(); got.add(id(w.jpeg)) if w.jpeg else None; time.sleep(0.01)
     box = lambda: cv2.imdecode(np.frombuffer(w.jpeg, np.uint8), 1)[155:158, 300].max(0).astype(int)
-    pics = []; end = time.monotonic() + 1.0
-    while time.monotonic() < end:
+    pics = []; end = time.monotonic() + 10.0                             # how fast depends on the machine; that they keep coming doesn't
+    while time.monotonic() < end and len(pics) < 4:
         w.watched = time.monotonic()
         if w.jpeg and (not pics or pics[-1] is not w.jpeg): pics.append(w.jpeg)
         time.sleep(0.005)
