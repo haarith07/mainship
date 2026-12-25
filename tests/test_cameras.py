@@ -1,5 +1,5 @@
 """Live cameras: newest frame, reconnect, ONVIF, adding to a site. Everything here is a stand-in served by the test itself."""
-import http.server, os, threading, time, types
+import http.server, os, socket, threading, time, types
 import cv2, numpy as np, pytest, yaml
 from mainship import cameras as C, camera_cli
 from mainship.track import Tracker
