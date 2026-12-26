@@ -161,14 +161,20 @@ class LiveSource(threading.Thread):
 
 # ---------- cameras without ONVIF: usual addresses ----------
 # Main stream (full resolution): far drones need the pixels. Model lines differ, so treat these as first guesses.
+# Where a make's own documents name more than one address, all of them, cameras first. {ch} counts from 1, {c0} from 0. Read 26 Dec 2026 in the maker's
+# own pages: Hanwha, Milesight, Uniview, Bosch, MOBOTIX, i-PRO, TP-Link (Tapo, VIGI), Digital Watchdog, Avigilon, Reolink. None of it copied from a list others collected.
 PATHS = {
-    "axis": "/axis-media/media.amp", "hikvision": "/Streaming/Channels/{ch}01", "dahua": "/cam/realmonitor?channel={ch}&subtype=0",
-    "amcrest": "/cam/realmonitor?channel={ch}&subtype=0", "hanwha": "/profile2/media.smp", "bosch": "/?inst=1", "reolink": "/h264Preview_{ch:02d}_main",
-    "tapo": "/stream1", "uniview": "/unicast/c{ch}/s0/live", "vivotek": "/live.sdp", "foscam": "/videoMain", "ubiquiti": "/s0",
+    "axis": ("/axis-media/media.amp", "/axis-media/media.amp?camera={ch}"), "hikvision": "/Streaming/Channels/{ch}01", "dahua": "/cam/realmonitor?channel={ch}&subtype=0",
+    "amcrest": "/cam/realmonitor?channel={ch}&subtype=0", "hanwha": ("/profile2/media.smp", "/{c0}/profile2/media.smp", "/LiveChannel/{c0}/media.smp"),
+    "bosch": ("/?inst=1", "/rtsp_tunnel?line={ch}&inst=1", "/rtsp_tunnel"), "reolink": ("/h264Preview_{ch:02d}_main", "/Preview_{ch:02d}_main"),
+    "tapo": "/stream1", "vigi": ("/stream1", "/live/{ch}/1/avm"), "uniview": ("/media/video1", "/unicast/c{ch}/s0/live"), "vivotek": ("/live.sdp", "/live1s1.sdp"),
+    "foscam": "/videoMain", "ubiquiti": "/s0", "milesight": "/main", "i-pro": ("/MediaInput/stream_1", "/Src/MediaInput/stream_1/ch_{ch}"),
+    "mobotix": ("/stream/profile0", "/stream1", "/mobotix.h264", "/stream0/mobotix.mjpeg"), "avigilon": ("/defaultPrimary?streamType=u", "/defaultPrimary-{c0}?streamType=u"),
+    "digital watchdog": ("/channel1", "/profile/profile01", "/stream1/sensor{ch}/", "/rtpvideo1.sdp", "/h264"),
 }
 
 # tried after the ones above when nobody knows the make: older or cheaper cameras
-MORE_PATHS = ("/Preview_{ch:02d}_main", "/h264/ch{ch}/main/av_stream", "/ch{ch}/main/av_stream", "/live0", "/live", "/live/ch00_0", "/11", "/onvif1", "/")
+MORE_PATHS = ("/h264/ch{ch}/main/av_stream", "/ch{ch}/main/av_stream", "/live0", "/live", "/live/ch00_0", "/11", "/onvif1", "/")
 RTSP_PORTS, ONVIF_PORTS = (554, 8554), (80, 2020, 8000, 8080, 8899)      # 2020: Tapo; 8000: Reolink
 
 def tidy_url(url):
@@ -197,14 +203,29 @@ def with_login(url, user=None, password=None):
     p = urllib.parse.urlsplit(url); q = lambda s: urllib.parse.quote(s or "", safe="")
     return urllib.parse.urlunsplit((p.scheme, f"{q(user)}:{q(password)}@{p.netloc.rpartition('@')[2]}", p.path, p.query, p.fragment))
 
+def make_paths(make, channel=1):
+    """Every address this make's cameras and recorders use, for this channel."""
+    make = make.lower()
+    if make not in PATHS: raise ValueError(f"unknown make '{make}'. Known: {', '.join(sorted(PATHS))}")
+    P = PATHS[make]; P = (P,) if isinstance(P, str) else P
+    P = _on(P, channel)
+    if not P: raise ValueError(f"mainship knows no address for channel {channel} of {make}. Use channel 1, or paste the camera's own address")
+    return P
+
+def _on(P, channel):
+    """Channel 2 and up: only addresses that name the channel. The others would show channel 1 and nobody would notice."""
+    return [x.format(ch=channel, c0=channel - 1) for x in P if channel == 1 or "{c" in x]
+
 def guesses(host, port=554, user=None, password=None, channel=1):
     """Every address we know, most common makes first, each path once."""
-    first = ("hikvision", "dahua", "reolink", "tapo", "uniview", "axis", "hanwha"); P = [PATHS[m] for m in first] + [x for m, x in PATHS.items() if m not in first] + list(MORE_PATHS)
-    return [with_login(f"rtsp://{host}:{port}" + x.format(ch=channel), user, password) for x in dict.fromkeys(P)]
+    first = ("hikvision", "dahua", "reolink", "tapo", "uniview", "axis", "hanwha"); M = first + tuple(m for m in PATHS if m not in first)
+    P = [x for m in M for x in _on([PATHS[m]] if isinstance(PATHS[m], str) else PATHS[m], channel)] + _on(MORE_PATHS, channel)
+    return [with_login(f"rtsp://{host}:{port}" + x, user, password) for x in dict.fromkeys(P)]
 
-def stream_url(make, host, user=None, password=None, channel=1, port=554):
-    if make.lower() not in PATHS: raise ValueError(f"unknown make '{make}'. Known: {', '.join(sorted(PATHS))}")
-    return with_login(f"rtsp://{host}:{port}" + PATHS[make.lower()].format(ch=channel), user, password)
+def stream_urls(make, host, user=None, password=None, channel=1, port=554):
+    return [with_login(f"rtsp://{host}:{port}" + x, user, password) for x in make_paths(make, channel)]
+
+def stream_url(make, host, user=None, password=None, channel=1, port=554): return stream_urls(make, host, user, password, channel, port)[0]
 
 
 def rtsp_reason(url, timeout=5.0):

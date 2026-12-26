@@ -55,7 +55,8 @@ def test_added_from_the_command_line(frames, tmp_path, capsys):
     assert yaml.safe_load(p.read_text())["cameras"][0]["width"] == 640
 
 @pytest.mark.parametrize("make,path", [("hikvision", "/Streaming/Channels/101"), ("dahua", "/cam/realmonitor?channel=1&subtype=0"), ("reolink, older", "/h264Preview_01_main"), ("reolink, newer", "/Preview_01_main"),
-                                       ("tapo", "/stream1"), ("axis", "/axis-media/media.amp"), ("uniview", "/unicast/c1/s0/live"), ("hanwha", "/profile2/media.smp"), ("no-name", "/11")])
+                                       ("tapo", "/stream1"), ("axis", "/axis-media/media.amp"), ("uniview", "/unicast/c1/s0/live"), ("hanwha", "/profile2/media.smp"), ("no-name", "/11"),
+                                       ("uniview camera", "/media/video1"), ("milesight", "/main"), ("i-pro", "/MediaInput/stream_1"), ("mobotix", "/stream/profile0"), ("avigilon", "/defaultPrimary?streamType=u")])
 def test_found_without_naming_the_make(frames, make, path):
     c = RtspCam(frames, user="admin", password=PW, path=path)
     try:
@@ -70,6 +71,26 @@ def test_recorder_channel_and_unknown_camera(frames):
     try:
         assert L.connect(host=f"127.0.0.1:{c.port}", channel=3)[0].endswith("/301")
         with pytest.raises(C.CameraError, match="doesn't use a stream address"): L.connect(host=f"127.0.0.1:{c.port}", channel=2)
+    finally: c.close()
+
+@pytest.mark.parametrize("make,path,channel", [("uniview", "/media/video1", 1), ("uniview", "/unicast/c1/s0/live", 1), ("reolink", "/Preview_01_main", 1), ("hanwha", "/2/profile2/media.smp", 3), ("vigi", "/live/2/1/avm", 2)])
+def test_a_named_make_tries_all_its_addresses(frames, make, path, channel):
+    """Uniview cameras and Uniview recorders differ: choosing the make used to try the recorder's address only."""
+    c = RtspCam(frames, user="admin", password=PW, path=path)
+    try:
+        assert L.connect(host=f"127.0.0.1:{c.port}", make=make, channel=channel, user="admin", password=PW)[0].endswith(path)
+        n = c.logins_refused
+        with pytest.raises(C.CameraError, match="wrong user name"): L.connect(host=f"127.0.0.1:{c.port}", make=make, channel=channel, user="admin", password="nope")
+        assert c.logins_refused - n <= 2                      # never enough to lock the account
+    finally: c.close()
+
+def test_channel_two_never_shows_channel_one(frames):
+    """An address without a channel in it always plays the first camera."""
+    c = RtspCam(frames, path="/stream1")
+    try:
+        assert L.connect(host=f"127.0.0.1:{c.port}")[0].endswith("/stream1")
+        with pytest.raises(C.CameraError, match="doesn't use a stream address"): L.connect(host=f"127.0.0.1:{c.port}", channel=2)
+        with pytest.raises(C.CameraError, match="no address for channel 2"): L.connect(host=f"127.0.0.1:{c.port}", make="tapo", channel=2)
     finally: c.close()
 
 MD5, SHA, BASIC = 'Digest realm="cam", nonce="n0nce"', 'Digest realm="cam", algorithm=SHA-256, nonce="n0nce"', 'Basic realm="cam"'

@@ -104,6 +104,11 @@ def test_addresses_as_people_type_them():
     assert C.tidy_host("http://192.168.1.20/login.htm") == ("192.168.1.20", None) and C.tidy_host(" 192.168.1.20:8554 ") == ("192.168.1.20", 8554)
     g = C.guesses("h", 554, "u", "p@", 2); assert len(g) == len(set(g)) and "rtsp://u:p%40@h:554/Streaming/Channels/201" in g and "rtsp://u:p%40@h:554/Preview_02_main" in g
 
+def test_every_make_in_the_list_has_an_address():
+    html = open(os.path.join(os.path.dirname(C.__file__), "web", "cameras.html"), encoding="utf-8").read(); i = html.index('id="make"')
+    makes = __import__("re").findall(r'<option value="([^"]+)"', html[i:html.index("</select>", i)]); assert sorted(makes) == sorted(C.PATHS)
+    assert all(p.startswith("/") and "{" not in p for m in makes for p in C.make_paths(m))
+
 def test_add_camera(tmp_path, capsys):
     p = tmp_path / "site.yaml"; p.write_text("name: t\ncameras:   # list\n  # first\n  - id: a\n    source: 0\n"); cam = MjpegCam()
     a = types.SimpleNamespace(config=str(p), url=cam.url, host=None, user="bob", make=None, channel=1, name="gate", onvif_url=None)

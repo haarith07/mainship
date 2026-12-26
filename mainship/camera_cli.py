@@ -30,6 +30,11 @@ def _play(tries, say):
     """The first address that really gives a picture, and why the last one didn't."""
     why = ""
     for src in tries:
+        why = C.rtsp_reason(src, 4.0) if isinstance(src, str) else ""      # asked first: opening a stream with a wrong password counts as several bad logins, and some makes lock after five
+        if why.startswith(("wrong user", "the camera wants a user", "the camera refused", "the camera is there, but not")):
+            say(f"  no picture from {C.hide_login(src)}: {why}")
+            if "not at this" in why: continue
+            break
         r = probe(src)
         if r: return (C.normalise(src), *r), ""
         why = C.rtsp_reason(src) if isinstance(src, str) else ""; say(f"  no picture from {C.hide_login(src)}: {why or 'unknown reason'}")
@@ -75,8 +80,7 @@ def connect(host=None, url=None, make=None, channel=1, user=None, password=None,
         else:
             host, port = C.tidy_host(host)
             if not make: return _find_stream(host, port, channel, user, password, onvif_url, say)
-            tries = [C.stream_url(make, host, user, password, channel, port or 554)]
-            if make.lower() == "reolink": tries.append(tries[0].replace("/h264Preview_", "/Preview_"))      # newer models
+            tries = C.stream_urls(make, host, user, password, channel, port or 554)
     except ValueError as e: raise C.CameraError(str(e)) from None
     r, why = _play(tries, say)
     if r: return r
