@@ -24,6 +24,19 @@ def test_close_drone_is_boxed_whole():
     im = sky(); cv2.ellipse(im, (320, 200), (50, 26), 0, 0, 360, W, -1); cv2.rectangle(im, (326, 238), (334, 243), D, -1)       # a body, and one small loose piece under it
     b = snug(im, (120, 90, 430, 235)); assert b and b[2] - b[0] > 80, b
 
+def test_part_of_a_close_drone_is_not_taken_for_the_drone():
+    """Real case: a black drone against sunset clouds. The box shrank onto a small bright gap in it."""
+    r = np.random.default_rng(1); c = cv2.GaussianBlur(r.normal(0, 1, (512, 640)).astype(np.float32), (0, 0), 22); c = 165 + 26 * c / c.std(); D = (22, 22, 24)
+    for gap in (8, 22):
+        im = np.dstack([c - 25, c, c + 20]).clip(0, 255).astype(np.uint8); cv2.ellipse(im, (320, 250), (70, 30), 0, 0, 360, D, -1); cv2.rectangle(im, (205, 238), (435, 256), D, -1)      # body, arms
+        for x in (205, 418): cv2.rectangle(im, (x, 222), (x + 18, 280), D, -1)                  # motors and legs
+        cv2.rectangle(im, (300, 258), (300 + gap, 260 + gap // 2), (200, 225, 245), -1); b = snug(im, (200, 220, 440, 284)); assert b and b[2] - b[0] > 200 and b[3] - b[1] > 45, b
+
+def test_far_drone_in_a_loose_box_with_trees_is_still_fitted():
+    im = sky(); r = np.random.default_rng(5)
+    for x in range(0, 640, 5): cv2.line(im, (x, 420), (x, 385 + int(r.integers(0, 25))), (int(r.integers(20, 90)),) * 3, 2)          # treeline, on past both sides of the box
+    cv2.rectangle(im, (300, 250), (318, 258), (30, 30, 30), -1); b = snug(im, (150, 90, 470, 440)); assert b and b[2] - b[0] < 50 and abs((b[0] + b[2]) / 2 - 309) < 5, b
+
 def test_two_boxes_on_one_drone_make_one_track():
     from mainship.engine import CameraWorker; from mainship.detect import Detection
     im = sky(); cv2.rectangle(im, (300, 200), (322, 210), (30, 30, 30), -1); cv2.rectangle(im, (500, 100), (520, 109), (30, 30, 30), -1)

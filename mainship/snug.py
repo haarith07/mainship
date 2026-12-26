@@ -6,6 +6,46 @@ import cv2, numpy as np
 def snug(frame, box, near=None):
     """frame: BGR picture; box: (x0, y0, x1, y1) from the detector; near: where the object was a moment ago.
     Returns (x0, y0, x1, y1), or None when nothing stands out clearly enough (then draw the detector's box)."""
+    b = _small(frame, box, near); d = tuple(float(v) for v in box[:4])
+    if b is None or (b[2] - b[0]) * (b[3] - b[1]) > 0.3 * (d[2] - d[0]) * (d[3] - d[1]): return b
+    return _solid(frame, d) or (d if _full(frame, d, b) else b)         # only a part of the detector's box: a far drone in a loose box, or the leg of a close one?
+
+def _full(frame, box, part):
+    """Is the rest of the detector's box full of detail, while just outside it is calm all round? Then the box already fits a close
+    drone, and `part` is only a leg or a lens. A loose box round a far drone holds nothing else, or the same trees as outside it.
+    Busy inside / third busiest piece outside, v0.1: loose boxes 1.0 or less, close drones mostly 2 to 14."""
+    x0, y0, x1, y1 = box; w, h = x1 - x0, y1 - y0; m, k = max(8.0, 0.35 * max(w, h)), 0.1 * max(w, h); H, W = frame.shape[:2]
+    a0, b0, a1, b1 = max(int(x0 - m), 0), max(int(y0 - m), 0), min(int(x1 + m), W), min(int(y1 + m), H)
+    if min(a1 - a0, b1 - b0) < 16 or min(x0, y0) <= 1 or x1 >= W - 2 or y1 >= H - 2: return False      # cut off by the picture's edge: no outside to compare with
+    g = cv2.GaussianBlur(cv2.cvtColor(frame[b0:b1, a0:a1], cv2.COLOR_BGR2GRAY), (3, 3), 0); e = cv2.magnitude(cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1))
+    cut = lambda q, x0, y0, x1, y1: (slice(max(int(y0 - q - b0), 0), max(int(y1 + q - b0), 0)), slice(max(int(x0 - q - a0), 0), max(int(x1 + q - a0), 0)))
+    inside = np.zeros(e.shape, bool); inside[cut(0, *box)] = True; inside[cut(6 + 0.6 * max(part[2] - part[0], part[3] - part[1]), *part)] = False
+    r, c = cut(k, *box)                                                                       # each side in three pieces: a treeline that runs on past the box is only in one of them
+    sides = [q for strip, along in ((e[:r.start], 1), (e[r.stop:], 1), (e[:, :c.start], 0), (e[:, c.stop:], 0)) if strip.size >= 60 for q in np.array_split(strip, 3, axis=along)]
+    if inside.sum() < 60 or len(sides) < 6: return False
+    out = 2.0 * (sorted(float(np.percentile(q, 85)) for q in sides)[-3] + 3)                 # two busy pieces are fine: rotors stick out on both sides
+    my, mx = (r.start + r.stop) // 2, (c.start + c.stop) // 2; busy = lambda q, p: q.size >= 30 and float(np.percentile(q, p)) + 3 > out
+    halves = ((e[:my], inside[:my]), (e[my:], inside[my:]), (e[:, :mx], inside[:, :mx]), (e[:, mx:], inside[:, mx:]))      # trees fill the bottom half only, a close drone all four
+    return busy(e[inside], 85) and all(busy(a[b], 95) for a, b in halves)
+
+def _solid(frame, box):
+    """A close drone against bright clouds is one plain dark shape: its middle stands out from nothing, only its details do.
+    Returns the box round it, when one shape fills most of the detector's box and is clearly unlike everything round it."""
+    x0, y0, x1, y1 = box; w, h = x1 - x0, y1 - y0; m = max(6.0, 0.25 * max(w, h)); H, W = frame.shape[:2]
+    a0, b0, a1, b1 = max(int(x0 - m), 0), max(int(y0 - m), 0), min(int(x1 + m), W), min(int(y1 + m), H)
+    if min(a1 - a0, b1 - b0) < 16: return None
+    g = cv2.GaussianBlur(cv2.cvtColor(frame[b0:b1, a0:a1], cv2.COLOR_BGR2GRAY), (3, 3), 0).astype(np.float32); rim = np.concatenate([g[:3].ravel(), g[-3:].ravel(), g[:, :3].ravel(), g[:, -3:].ravel()])
+    d = np.abs(g - float(np.median(rim))); top = float(np.percentile(d, 98)); wild = float(np.percentile(np.abs(rim - np.median(rim)), 95))
+    if top < 40 or top < 2 * wild: return None                    # the surroundings vary as much as the "object": trees, a building
+    q = cv2.morphologyEx((d > 0.6 * top).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, max(3, int(0.06 * w)) | 1), np.uint8))
+    n, _, st, _ = cv2.connectedComponentsWithStats(q, connectivity=8)
+    if n < 2: return None
+    bx, by, bw, bh, area = (int(v) for v in st[1 + int(np.argmax(st[1:, 4]))])
+    if bw < 0.55 * w or bh < 0.35 * h or area < 0.12 * w * h or min(bx, by) <= 0 or bx + bw >= a1 - a0 or by + bh >= b1 - b0: return None
+    return (a0 + bx - 2, b0 + by - 2, a0 + bx + bw + 2, b0 + by + bh + 2)
+
+def _small(frame, box, near=None):
+    """The one small thing in the box that stands out."""
     x0, y0, x1, y1 = (float(v) for v in box[:4]); w, h = x1 - x0, y1 - y0; H, W = frame.shape[:2]
     if max(w, h) < 0.15 * min(W, 640): return None                                            # small enough already: it fits, or as good as
     side = lambda lo, hi, end: (hi >= end - 2) - (lo <= 1)                                   # box cut off by the picture's edge: the object is nearer that edge
