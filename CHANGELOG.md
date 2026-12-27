@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **History:** every alert keeps a picture and a short clip on your computer for 30 days. Answer "Was it a drone? Yes / No" any time, also after a restart. The top bar shows how many still need checking.
+- `tools/trial_report.py` makes a one-page report of a test: false alerts, flights caught, hours watched. Setup guide for testers: `docs/TESTER_GUIDE.md`.
 - New opening screen: an eye drawn in code characters follows a drone, locks on, and turns into the logo. It plays each time the console is opened (7.7 s), not on a refresh; any
   key, click or open alert ends it.
 - The console says "Possible drone on <camera>: checking" while it is still deciding, instead of "Sky clear".

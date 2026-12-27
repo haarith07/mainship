@@ -8,6 +8,7 @@ from .fusion import Fuser
 from .alerts import AlertManager
 from .store import Store
 from .priors import prior
+from .proof import Proof
 from .geo import site_from_cfg
 from . import feeds
 from .outputs import Outputs
@@ -105,7 +106,7 @@ class CameraWorker(threading.Thread):
         self.cam, self.source, self.det_cfg, self.clock, self.loop, self.every = cam, source, det_cfg, clock, loop, every
         self.speed = float(speed)
         self.tracker = Tracker(); self.lock = threading.Lock(); self.snapshot = {}; self.jpeg = None; self.last_frame = None; self.alerting = set(); self.watched = 0.0; self._own_picture = False
-        self.status = dict(state="starting", fps=0.0, dets=0); self.stop = False; self.t = 0.0
+        self.status = dict(state="starting", fps=0.0, dets=0); self.stop = False; self.t = 0.0; self.ring = None; self.looked = (0.0, None)      # ring: the last seconds, for an alert's clip; looked: the picture the last look was at
         self._snug = det_cfg.get("kind") == "rfdetr"; self._marks = {}
 
     def run(self):
@@ -197,7 +198,8 @@ class CameraWorker(threading.Thread):
         for tr in self.tracker.live(t):
             if t - tr.last_t > max(0.4, 1.5 * self.tracker.interval): continue
             snap[tr.id] = (tr.last_t, tr.last, analyse(tr, self.tracker.interval), [(round((b[0] + b[2]) / 2), round((b[1] + b[3]) / 2)) for b in (h[1].shown() for h in tr.hist[-40:])])
-        with self.lock: self.snapshot = snap
+        with self.lock: self.snapshot = snap; self.looked = (t, frame)
+        if self.ring is not None and not self._own_picture: self.ring.add(t, frame)
         self.status.update(dets=len(dets), slow=self.tracker.interval * FLAP_MIN_SAMPLES > FLAP_WINDOW_S); now = time.monotonic()
         if now - self._tp > 1: self.status["fps"] = round(self._n / (now - self._tp), 1); self._n = 0; self._tp = now
         if not self._own_picture and now - self._last_prev > 0.25: self._preview(frame, snap); self._last_prev = now
@@ -223,6 +225,7 @@ class CameraWorker(threading.Thread):
             got = src.read(after=n, timeout=1.0)
             if got is None: continue
             n = got[0]
+            if self.ring is not None: self.ring.add(got[1], got[2])
             with self.lock: snap = dict(self.snapshot)
             self._preview(got[2], snap)
             time.sleep(0.08 if time.monotonic() - self.watched < 3 else 0.5)
@@ -254,6 +257,7 @@ class Engine:
         self.site = cfg.get("site", {"name": "site"})
         self.cams, self.cal_path = load_cameras(cfg, self.dir)
         self._t = 0.0; self.geo, self.flights, self.rid = make_feeds(cfg, self.dir, lambda: self._t)
+        self.proof = Proof(cfg.get("proof"), self.dir, cfg.get("phone"))
         self.store = Store(find_db(cfg.get("db", "mainship.db"), self.dir))
         self.workers = [self._worker(cam, c) for cam, c in zip(self.cams, cfg["cameras"])]
         self.fuser = Fuser(self.cams); self.alerts = AlertManager(self.store)
@@ -263,7 +267,7 @@ class Engine:
 
     def _worker(self, cam, c):
         cfg = self.cfg
-        return CameraWorker(cam, c["source"], c.get("detector", cfg.get("detector", {})), cfg.get("clock", "video"), cfg.get("loop", False), c.get("every", 1), cfg.get("playback_speed", 1.0))
+        w = CameraWorker(cam, c["source"], c.get("detector", cfg.get("detector", {})), cfg.get("clock", "video"), cfg.get("loop", False), c.get("every", 1), cfg.get("playback_speed", 1.0)); w.ring = self.proof.ring(); return w
 
     def add_camera(self, entry, by="operator"):
         """Save a camera to the site file and start watching it now, without a restart."""
@@ -300,8 +304,12 @@ class Engine:
         threading.Thread(target=self._loop, daemon=True).start(); return self
 
     def _loop(self):
+        counted = time.monotonic()
         while not self.stop:
             time.sleep(0.2)
+            if time.monotonic() - counted >= 60:                # hours watched, a minute at a time; more than 2 min late = the computer slept, not watched
+                gone, counted = time.monotonic() - counted, time.monotonic()
+                self.store.watched([w.cam.id for w in self.workers if is_live(w.source) and w.status.get("state") == "live"], gone if gone < 120 else 60)
             t = max((w.t for w in self.workers), default=time.monotonic())      # no camera left: the clock still runs, so old objects go
             cam_tracks, analyses = {}, {}
             for w in self.workers:
@@ -313,14 +321,28 @@ class Engine:
             self._t = t
             self.fuser.update(t, cam_tracks); self.analyses = analyses
             self.air, self.rids = feeds.annotate(self.fuser.targets, t, self.fuser.cams, self.flights, self.rid)
-            self.alerts.update(t, self.fuser.targets, analyses)
+            self.alerts.update(t, self.fuser.targets, analyses); self._prove(t)
             for T in self.fuser.targets.values():
                 if T.hist and T.hist[-1][0] == t: self.store.point(T.id, t, T.hist[-1][1])
             hot = {k for T in self.fuser.targets.values() if self.alerts.alerts.get(self.alerts.by_target.get(T.id), {}).get("status") == "open" for k in T.current}
             for w in self.workers: w.alerting = {tid for cam, tid in hot if cam == w.cam.id}
-            st = self._state(t, cam_tracks); st["outputs"] = self.outputs.status()
+            st = self._state(t, cam_tracks); st["outputs"] = self.outputs.status(); st["phone"] = self.proof.phone.status(); st["proof"] = self.proof.on
             with self.lock: self.state = st
             self.outputs.publish(st)
+
+    def _prove(self, t):
+        """Every alert that has just opened gets its picture and clip, from the camera that sees it biggest."""
+        for aid, a in list(self.alerts.alerts.items()):
+            T = self.fuser.targets.get(a["target"])
+            if aid in self.proof.done or a["status"] != "open" or T is None: continue
+            best = None
+            for cid, tid in T.current:
+                w = next((w for w in self.workers if w.cam.id == cid), None)
+                if w is None: continue
+                with w.lock: d = w.snapshot.get(tid); at, frame = w.looked
+                if d and frame is not None and (best is None or d[1].w * d[1].h > best[2].w * best[2].h): best = (w, frame, d[1])
+            if best: w, frame, d = best; self.proof.alert(aid, w.t, w.cam.id, frame, d.xyxy(), w.ring, "Possible drone")
+        self.proof.tick(t)
 
     def _state(self, t, cam_tracks):
         targets = []
@@ -356,7 +378,7 @@ class Engine:
         rids = [dict(id=r["id"], x=round(r["x"]), y=round(r["y"]), z=round(r["z"]), operator=r.get("operator")) for r in self.rids]
         fs = dict(flight_data=self.flights.status(t) if self.flights else None, remote_id=self.rid.status(t) if self.rid else None)
         return dict(t=round(t, 2), site=self.site, cameras=cams, targets=targets, aircraft=air, remote_ids=rids, feeds=fs,
-                    counts=dict(known=sum(1 for x in targets if x.get("aircraft")),
+                    counts=dict(unchecked=self.store.unchecked() if getattr(self, "store", None) else 0, known=sum(1 for x in targets if x.get("aircraft")),
                                 alerts=sum(1 for x in targets if x.get("alert", {}).get("status") == "open" and x["alert"].get("decision") != "dismiss"),      # every open card counts, also while the drone is briefly out of sight
                                 tracking=sum(1 for x in targets if not x.get("alert") and not x["verdict"]["rejected"] and len(x.get("trail", [])) > 10),
                                 rejected=sum(1 for x in targets if x["verdict"]["rejected"])))

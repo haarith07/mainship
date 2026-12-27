@@ -49,6 +49,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%}
 .btns button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .note{font-size:12.5px;color:var(--mute);margin-top:8px}
 .log{font-family:var(--mono);font-size:11px;color:var(--mute);padding:0 14px 16px;line-height:1.7}
+.proof{display:block;margin-top:10px;aspect-ratio:16/9;background:#000}.proof img{width:100%;height:100%;object-fit:contain;display:block}
 .solo{position:absolute;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center}.solo[hidden]{display:none}.solo img{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain}
 .first{position:absolute;inset:0;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px}.first[hidden]{display:none}.first h2{margin:0 0 8px;font-size:24px;font-weight:500;letter-spacing:-.02em}.first a[hidden]{display:none}.first p{margin:0 0 20px;color:var(--mute);font-size:14px;max-width:34em}.first a{background:var(--ink);color:var(--bg);text-decoration:none;padding:10px 18px;font-size:14px}
 .solo span{position:absolute;left:12px;top:12px;font-family:var(--mono);font-size:12px;padding:4px 8px;background:var(--bg);color:var(--ink)}
@@ -126,7 +127,7 @@ if(film){window.__boot={draw,end};return}
   <div class="logo"><svg viewBox="180 180 664 664" fill="none"><path d="M512 512 C512 330 330 330 330 512 C330 694 512 694 512 512 C512 330 694 330 694 512 C694 694 512 694 512 512" stroke="currentColor" stroke-width="70" stroke-linecap="round" transform="translate(512 512) scale(1.5) translate(-512 -512)"/></svg>mainship</div>
   <span class="chip off" id="conn">CONNECTING</span><span id="site"></span>
   <div class="stats"><span class="a">ALERTS <b id="nA">0</b></span><span>TRACKING <b id="nT">0</b></span><span>KNOWN AIRCRAFT <b id="nK">0</b></span><span>REJECTED <b id="nR">0</b></span></div>
-  <span class="feeds" id="feeds"></span><a class="hl" href="#" id="theme" title="Light / dark">Light</a><a class="hl" href="/cameras" id="addcam" style="display:none">Cameras</a><a class="hl" href="/calibrate">Calibrate</a><span class="who" id="who"></span>
+  <span class="feeds" id="feeds"></span><a class="hl" href="#" id="theme" title="Light / dark">Light</a><a class="hl" id="hist" href="/history">History</a><a class="hl" href="/cameras" id="addcam" style="display:none">Cameras</a><a class="hl" href="/calibrate">Calibrate</a><span class="who" id="who"></span>
 </header>
 <main>
   <div class="mapwrap"><canvas id="map"></canvas><div class="solo" id="solo" hidden><img id="soloimg" alt="Live camera picture"><span id="soloname"></span></div>
@@ -204,6 +205,7 @@ function cards(){
     else if(rs==='camera not placed')h+=`<div class="rid">Camera position not set: can't check known aircraft or Remote ID</div>`;
     else if(rs==='no receiver')h+=`<div class="rid">Remote ID: no receiver connected</div>`;
     h+=`<div class="note">Cameras: ${t.cameras.join(', ')}</div>`;
+    if(t.alert&&S.proof&&(s==='alert'||s==='ok'))h+=`<a class="proof" href="/history#a${t.alert.id}" title="Open this alert in the history"><img src="/api/alerts/${t.alert.id}/picture.jpg" alt="Picture of this alert" onerror="this.parentNode.remove()"></a>`;
     if(s==='alert'&&ME.role!=='viewer')h+=`<div class="btns"><button class="pri" onclick="decide(${t.alert.id},'confirm')">Confirm</button><button onclick="decide(${t.alert.id},'dismiss')">Dismiss</button></div>`;
     else if(s==='ok'||s==='dis')h+=`<div class="note">Operator: ${s==='ok'?'confirmed threat':'dismissed'}${t.alert.by?' · '+t.alert.by:''}</div>`;
     h+='</div>'}
@@ -216,7 +218,7 @@ function cards(){
     const extra=o.kind==='onvif'?' '+(o.clients||0)+' viewing':o.kind==='sapient'?(o.connected?(o.registered?' linked':' connecting'):' down'):'';
     const tip=(o.last_error||'ok')+' · sent '+o.sent+(o.dropped?' · dropped '+o.dropped:'');
     return `<i class="${down?'bad':'on'}" title="${tip.replace(/[<>&"]/g,'')}">${OUT[o.kind]||o.kind.toUpperCase()}${extra}</i>`}).join(' · ');
-  $('feeds').innerHTML=(outs?outs+' · ':'')+`<i class="${fd&&!fd.error?'on':'off'}">ADS-B ${fd?(fd.error?'error':fd.aircraft+' aircraft'):'off'}</i> · <i class="${ri&&(ri.receiving||ri.kind==='replay')?'on':'off'}">REMOTE ID ${ri?(ri.receiving||ri.kind==='replay'?ri.drones+' drone'+(ri.drones===1?'':'s'):'no data'):'off'}</i>`;$('nT').textContent=S.counts.tracking;$('nR').textContent=S.counts.rejected;
+  $('feeds').innerHTML=(outs?outs+' · ':'')+`<i class="${fd&&!fd.error?'on':'off'}">ADS-B ${fd?(fd.error?'error':fd.aircraft+' aircraft'):'off'}</i> · <i class="${ri&&(ri.receiving||ri.kind==='replay')?'on':'off'}">REMOTE ID ${ri?(ri.receiving||ri.kind==='replay'?ri.drones+' drone'+(ri.drones===1?'':'s'):'no data'):'off'}</i>`;$('nT').textContent=S.counts.tracking;$('nR').textContent=S.counts.rejected;$('hist').innerHTML=S.counts.unchecked?`History <b style="color:var(--amber);font-weight:600">${S.counts.unchecked} to check</b>`:'History';$('hist').href=S.counts.unchecked?'/history?show=none':'/history';
   $('site').textContent=S.site.name;$('clock').textContent='T+'+Math.floor(S.t)+'s';
 }
 let ME={role:'viewer'};

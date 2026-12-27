@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS alerts(
   cameras TEXT, summary TEXT);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, at TEXT, t REAL, kind TEXT, alert_id INTEGER, data TEXT);
 CREATE TABLE IF NOT EXISTS points(target_id INTEGER, t REAL, x REAL, y REAL, z REAL);
+CREATE TABLE IF NOT EXISTS watched(hour TEXT, camera TEXT, seconds REAL, PRIMARY KEY(hour, camera));
 """
 now = lambda: time.strftime("%Y-%m-%dT%H:%M:%S")
 
@@ -28,3 +29,10 @@ class Store:
         self.insert("INSERT INTO events(at,t,kind,alert_id,data) VALUES(?,?,?,?,?)", (now(), t, kind, alert_id, json.dumps(data)))
     def point(self, tid, t, p):
         self.insert("INSERT INTO points VALUES(?,?,?,?,?)", (tid, t, float(p[0]), float(p[1]), float(p[2])))
+    def unchecked(self):
+        """Alerts that are over and that nobody has answered yet (the console's "to check")."""
+        return self.q("SELECT COUNT(*) n FROM alerts WHERE decision IS NULL AND status NOT IN ('open', 'merged')", one=True)["n"]
+    def watched(self, cameras, seconds):
+        """Adds to the hours each camera really gave a picture (tools/trial_report.py: false alerts per hour, uptime)."""
+        h = time.strftime("%Y-%m-%dT%H")
+        for c in cameras: self.insert("INSERT INTO watched VALUES(?,?,?) ON CONFLICT(hour, camera) DO UPDATE SET seconds = seconds + excluded.seconds", (h, c, float(seconds)))

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>mainship history</title>
+<style>
+:root{--bg:#0b0b0c;--panel:#121214;--line:#25252a;--ink:#ececec;--mute:#8a8a90;--red:#e05252;--green:#4cb879;--sans:"Helvetica Neue",Helvetica,Arial,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+:root.light{--bg:#f5f4f0;--panel:#fff;--line:#dddbd4;--ink:#17171a;--mute:#6e6d70;--red:#d6393c;--green:#1f8a52}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+header{min-height:52px;display:flex;align-items:center;gap:16px;padding:8px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}h1{font-size:16px;font-weight:500;margin:0}a{color:var(--mute);font-size:13px;text-decoration:none}a:hover{color:var(--ink)}
+#tabs{margin-left:auto;display:flex;border:1px solid var(--line)}#tabs button{background:none;border:0;color:var(--mute);font:inherit;font-size:13px;padding:7px 12px;cursor:pointer}#tabs button.on{background:var(--line);color:var(--ink)}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr));gap:14px;padding:16px}
+.a{background:var(--panel);border:1px solid var(--line)}.a:target{border-color:var(--ink)}
+.v{aspect-ratio:16/9;background:#000;display:flex;align-items:center;justify-content:center;color:#8a8a90;font-size:13px}.v img,.v video{width:100%;height:100%;object-fit:contain;display:block}
+.t{padding:12px}.t div{display:flex;justify-content:space-between;gap:8px;align-items:center}.t b{font-weight:500}.t p{margin:6px 0 0;font-size:13px;color:var(--mute)}
+.t button{background:none;border:1px solid var(--line);color:var(--ink);font:inherit;font-size:13px;padding:6px 12px;cursor:pointer}
+.ask{margin-top:12px!important;gap:8px;justify-content:flex-start!important}.ask span{font-size:13px;color:var(--mute);margin-right:auto}.t .ask button{min-height:36px}.t .ask button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.s{font-family:var(--mono);font-size:10px;letter-spacing:.08em;color:var(--mute);border:1px solid currentColor;padding:2px 6px}.s.confirm{color:var(--green)}.s.open{color:var(--red)}
+.none{padding:40px 16px;color:var(--mute);font-size:14px}
+</style></head><body>
+<header><h1>History</h1><a href="/">Back to the console</a><span id="tabs"><button data-f="" class="on">All</button><button data-f="confirm">Confirmed</button><button data-f="dismiss">Dismissed</button><button data-f="none">Not checked</button></span></header>
+<div id="list"></div>
+<script>
+try{if(localStorage.getItem('ms-theme')==='light')document.documentElement.classList.add('light')}catch(e){}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),L=document.getElementById('list');let A=[],F=new URLSearchParams(location.search).get('show')||'',ROLE='viewer';
+const WORD={open:'OPEN',lost:'ENDED',auto_rejected:'RULED OUT',known_aircraft:'KNOWN AIRCRAFT',merged:'SAME DRONE'};
+function show(){
+  const X=A.filter(a=>a.status!=='merged'&&(!F||(F==='none'?!a.decision:a.decision===F)));
+  L.innerHTML=X.map(a=>{let cams=[];try{cams=JSON.parse(a.cameras||'[]')}catch(e){}const id=+a.id;
+    return `<div class="a" id="a${id}"><div class="v">${a.picture?`<img loading="lazy" src="/api/alerts/${id}/picture.jpg" alt="Picture of alert ${id}">`:'No picture kept'}</div><div class="t"><div><b>#${id} · ${esc(a.label||'Possible drone')}</b><span class="s ${a.decision?esc(a.decision):esc(a.status)}">${a.decision==='confirm'?'CONFIRMED':a.decision==='dismiss'?'DISMISSED':WORD[a.status]||esc(a.status)}</span></div><p>${esc((a.opened_at||'').replace('T',' '))} · ${esc(cams.join(', '))}${a.operator?' · '+esc(a.operator):''}</p>${a.status!=='open'&&ROLE!=='viewer'?`<div class="ask"><span>Was it a drone?</span><button data-say="confirm" data-of="${id}" class="${a.decision==='confirm'?'on':''}">Yes</button><button data-say="dismiss" data-of="${id}" class="${a.decision==='dismiss'?'on':''}">No</button></div>`:''}${a.clip?`<p><button data-id="${id}">Play clip</button></p>`:''}</div></div>`}).join('')||'<div class="none">Nothing here yet.</div>';
+}
+L.onclick=e=>{const q=e.target.closest('button[data-say]');if(q){say(q);return}const b=e.target.closest('button[data-id]');if(!b)return;const v=document.createElement('video');v.src=`/api/alerts/${b.dataset.id}/clip.webm`;v.controls=v.autoplay=v.muted=v.loop=v.playsInline=true;b.closest('.a').querySelector('.v').replaceChildren(v);b.parentNode.remove()};
+document.getElementById('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;F=b.dataset.f;for(const x of e.currentTarget.children)x.classList.toggle('on',x===b);show()};
+async function say(q){const id=+q.dataset.of,d=q.dataset.say;q.disabled=true;let ok=false;try{const r=await fetch(`/api/alerts/${id}/decision`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision:d})});if(r.status===401){location.href='/login';return}ok=r.ok}catch(e){}
+  q.disabled=false;if(!ok){q.textContent='Try again';return}const a=A.find(x=>x.id===id);a.decision=d;for(const b of q.parentNode.querySelectorAll('button'))b.classList.toggle('on',b===q);const s=q.closest('.a').querySelector('.s');s.className='s '+d;s.textContent=d==='confirm'?'CONFIRMED':'DISMISSED'}
+for(const x of document.querySelectorAll('#tabs button'))x.classList.toggle('on',x.dataset.f===F);
+(async()=>{try{ROLE=(await (await fetch('/api/me')).json()).role}catch(e){}const r=await fetch('/api/alerts?limit=1000');if(r.status===401){location.href='/login';return}A=await r.json();show();if(location.hash){const el=document.getElementById(location.hash.slice(1));if(el)el.scrollIntoView({block:'center'})}})();
+</script></body></html>

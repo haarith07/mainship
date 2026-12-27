@@ -126,13 +126,23 @@ def create_app(engine):
     def state():
         with engine.lock: return JSONResponse(engine.state)
     @app.get("/api/alerts")
-    def alerts(limit: int = 100): return engine.store.q("SELECT * FROM alerts ORDER BY id DESC LIMIT ?", (limit,))
+    def alerts(limit: int = 100):
+        pr = getattr(engine, "proof", None); has = lambda a, n: pr is not None and os.path.isfile(pr.path(a, n))
+        return [dict(r, picture=has(r["id"], "picture.jpg"), clip=has(r["id"], "clip.webm")) for r in engine.store.q("SELECT * FROM alerts ORDER BY id DESC LIMIT ?", (max(1, min(limit, 1000)),))]
     @app.get("/api/events")
     def events(limit: int = 40): return engine.store.q("SELECT at, t, kind, alert_id, data FROM events ORDER BY id DESC LIMIT ?", (limit,))
     @app.post("/api/alerts/{aid}/decision")
     def decide(aid: int, d: Decision, u=Depends(need("operator"))):
         if not engine.alerts.decide(aid, d.decision, u["name"], d.note): raise HTTPException(400, "unknown alert or decision")
         return {"ok": True}
+
+    @app.get("/history")
+    def history(): return FileResponse(os.path.join(WEB, "history.html"))
+    @app.get("/api/alerts/{aid}/{name}")
+    def proof_file(aid: int, name: str):
+        kind = {"picture.jpg": "image/jpeg", "clip.webm": "video/webm"}.get(name); pr = getattr(engine, "proof", None)
+        if not kind or pr is None or not os.path.isfile(pr.path(aid, name)): raise HTTPException(404)
+        return FileResponse(pr.path(aid, name), media_type=kind, headers={"Cache-Control": "private, max-age=3600"})
 
     # ---------- cameras ----------
     def worker(cid):

@@ -210,8 +210,9 @@ class AlertManager:
                         if g <= MERGE_DEG and g * 30 < bd: best, bd = aid, g * 30
         return best
     def decide(self, aid, decision, operator="operator", note=""):
-        if aid not in self.alerts or decision not in ("confirm", "dismiss"): return False
-        self.alerts[aid]["decision"] = decision; self.alerts[aid]["by"] = operator
+        if decision not in ("confirm", "dismiss"): return False
+        if aid in self.alerts: self.alerts[aid]["decision"] = decision; self.alerts[aid]["by"] = operator
+        elif not self.store.q("SELECT id FROM alerts WHERE id=?", (aid,), one=True): return False       # from before a restart: only in the log, and still to be answered
         self.store.q("UPDATE alerts SET decision=?, operator=?, note=?, decided_at=? WHERE id=?", (decision, operator, note, now(), aid))
         self.store.event(None, "decision", aid, decision=decision, operator=operator, note=note)
         return True
