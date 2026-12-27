@@ -24,6 +24,13 @@ jobs:
           python -c "import shutil; shutil.copytree('.', '../Zoë test/mainship')"
           cd "../Zoë test/mainship"
           python .github/first_run.py
+      - name: the version for an NVIDIA card can be installed next to the detector
+        if: runner.os == 'Windows'
+        run: |
+          pip install -q uv
+          uv venv -q --python 3.12 card
+          uv pip install --python card/Scripts/python.exe --torch-backend=cu126 -r requirements.txt "rfdetr>=1.7"
+          card/Scripts/python.exe -c "import torch, rfdetr; print(torch.__version__, torch.version.cuda); assert torch.version.cuda"
       - name: ffmpeg, to make the stand-in cameras for the tests
         if: always()
         run: ${{ runner.os == 'Windows' && 'choco install ffmpeg -y --no-progress' || 'brew install ffmpeg' }}
