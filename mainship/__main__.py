@@ -51,7 +51,8 @@ def main():
         eng = Engine(a.config).start()
         if bool(a.cert) != bool(a.key): sys.exit("give both --cert and --key")
         from . import __version__
-        print(f"mainship {__version__} · {len(eng.workers)} cameras · console: {'https' if a.cert else 'http'}://{a.host}:{a.port}")
+        from .detect import runs_on
+        print(f"mainship {__version__} · {len(eng.workers)} cameras · console: {'https' if a.cert else 'http'}://{a.host}:{a.port}"); print(runs_on(), flush=True)
         uvicorn.run(create_app(eng), host=a.host, port=a.port, log_level="warning", ssl_certfile=a.cert, ssl_keyfile=a.key)
     elif a.cmd == "adduser":
         import getpass

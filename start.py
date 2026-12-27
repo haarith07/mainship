@@ -7,7 +7,7 @@ The first run downloads about 1-2 GB and takes a few minutes; later runs start s
 folder (.run/). The console only answers this computer (127.0.0.1), so there is no login. For a real site with other people
 on the network use tools/setup_site.py instead: it makes logins with two-factor.
 Standard library only, and old-Python friendly: it runs before anything is installed."""
-import hashlib, os, platform, subprocess, sys, threading, time, urllib.request, venv, webbrowser
+import hashlib, os, platform, shutil, subprocess, sys, threading, time, urllib.request, venv, webbrowser
 
 HERE = os.path.dirname(os.path.abspath(__file__)); RUN = os.path.join(HERE, ".run"); WIN = os.name == "nt"
 MODEL = "det_rfdetr_v01_final.pth"; PORT = 8000
@@ -42,6 +42,13 @@ def get_model(py):
     ok = subprocess.run([py, os.path.join(HERE, "tools", "get_model.py")], env=env).returncode == 0
     return dst if ok and sha(dst) == want(MODEL) else None
 
+def torch_for():
+    """Which PyTorch to ask for. The usual one ignores an NVIDIA card on Windows, and on Linux it brings gigabytes of NVIDIA files a computer without the card
+    can't use. Macs need nothing special: the usual one runs on Apple's graphics. None = the usual one."""
+    card = bool(shutil.which("nvidia-smi"))
+    if WIN: return "auto" if card else None
+    return "cpu" if platform.system() == "Linux" and not card else None
+
 def install():
     env = os.path.join(RUN, "env"); py = exe(env, "python"); req = os.path.join(HERE, "requirements.txt")
     done = os.path.join(RUN, "installed"); mark = sha(req) + sha(os.path.abspath(__file__))
@@ -50,7 +57,12 @@ def install():
     boot = os.path.join(RUN, "boot"); venv.create(boot, with_pip=True, clear=True)
     run(exe(boot, "python"), "-m", "pip", "install", "-q", "--disable-pip-version-check", "uv")        # uv brings its own Python if this one is too old
     uv = exe(boot, "uv"); run(uv, "venv", "-q", "--clear", "--python", "3.12", env)
-    run(uv, "pip", "install", "--python", py, "-r", req, "rfdetr>=1.7")
+    get = [uv, "pip", "install", "--python", py, "-r", req, "rfdetr>=1.7"]; kind = torch_for()
+    if kind == "auto": say("Found an NVIDIA graphics card: getting the version that uses it (about 3 GB) ...")
+    try: run(*get, *(["--torch-backend=" + kind] if kind else []))
+    except subprocess.CalledProcessError:
+        if not kind: raise
+        say("That version could not be installed; getting the usual one. mainship will work, but slower."); run(*get)
     with open(done, "w", encoding="utf-8") as f: f.write(mark)
     return py
 

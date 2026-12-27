@@ -27,3 +27,18 @@ def test_model_must_match_its_checksum(tmp_path, monkeypatch):
     tool.write_text(f"open({str(m)!r}, 'wb').write(b'y' * 1000)"); assert start.get_model(sys.executable) is None
     tool.write_text(f"open({str(m)!r}, 'wb').write(b'x' * 1000)"); assert start.get_model(sys.executable) == str(m)
     tool.write_text("raise SystemExit(1)"); assert start.get_model(sys.executable) is None
+
+@pytest.mark.parametrize("windows, system, card, want", [(True, "Windows", True, "auto"), (True, "Windows", False, None), (False, "Linux", True, None), (False, "Linux", False, "cpu"), (False, "Darwin", False, None)])
+def test_which_pytorch(monkeypatch, windows, system, card, want):
+    monkeypatch.setattr(start, "WIN", windows); monkeypatch.setattr(start.platform, "system", lambda: system); monkeypatch.setattr(start.shutil, "which", lambda n: "x" if card else None)
+    assert start.torch_for() == want
+
+def test_a_failed_graphics_install_falls_back_to_the_usual_one(tmp_path, monkeypatch):
+    import subprocess
+    calls = []
+    def run(*a):
+        calls.append(a)
+        if any(str(x).startswith("--torch-backend") for x in a): raise subprocess.CalledProcessError(1, a)
+    monkeypatch.setattr(start, "RUN", str(tmp_path)); monkeypatch.setattr(start, "run", run); monkeypatch.setattr(start.venv, "create", lambda *a, **k: None); monkeypatch.setattr(start, "torch_for", lambda: "auto")
+    start.install(); assert "--torch-backend=auto" in calls[-2] and calls[-1] == calls[-2][:-1] and (tmp_path / "installed").exists()
+    monkeypatch.setattr(start, "torch_for", lambda: None); (tmp_path / "installed").unlink(); n = len(calls); start.install(); assert len(calls) == n + 3

@@ -23,6 +23,8 @@ It takes about 30 minutes, and we do it with you online. mainship runs on your c
 
 The first start downloads what it needs and can take several minutes. Then mainship opens in your browser. Leave the black window open: closing it stops mainship.
 
+That window also says what mainship runs on. If your PC has an NVIDIA card but it says "running on the processor", update the NVIDIA driver, delete the `.run/env` folder inside the mainship folder and start it again.
+
 ## 2. Add your camera
 1. Click **Add camera**, then **Find cameras on this network**. If yours isn't listed, type its address, such as 192.168.1.20.
 2. Enter the camera's user name and password. mainship checks the picture before it saves.

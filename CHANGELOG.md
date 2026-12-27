@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Windows with an NVIDIA card:** the first install now gets the version that uses the card. Before, mainship ran on the processor only, many times slower. If you
+  installed it earlier, the next start does this by itself.
+- Linux without an NVIDIA card: the install is several GB smaller.
+- The start window says what mainship runs on: the graphics card, Apple graphics or the processor.
 - **History:** every alert keeps a picture and a short clip on your computer for 30 days. Answer "Was it a drone? Yes / No" any time, also after a restart. The top bar shows how many still need checking.
 - `tools/trial_report.py` makes a one-page report of a test: false alerts, flights caught, hours watched. Setup guide for testers: `docs/TESTER_GUIDE.md`.
 - New opening screen: an eye drawn in code characters follows a drone, locks on, and turns into the logo. It plays each time the console is opened (7.7 s), not on a refresh; any

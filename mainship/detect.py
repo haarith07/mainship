@@ -145,6 +145,15 @@ FULL_FRAME_MIN_PX = 16      # same bar as track.TYPE_MIN_SIZE_PX
 SPOT_SKIP_MAX_PX = 96       # motion blobs this big or bigger are cloud/terrain, never hide a dark point (see _covers)
 RFDETR_SIZES = ("nano", "small", "medium", "large")   # the Apache-2.0 sizes only
 
+def runs_on():
+    """One line for the start window: what the detector runs on, and whether that is a slow choice."""
+    try: import torch
+    except ImportError: return "running without the trained detector"
+    if torch.cuda.is_available(): return f"running on the graphics card: {torch.cuda.get_device_name(0)}"
+    if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available(): return "running on Apple graphics"
+    import shutil
+    return "running on the processor" + (": there is an NVIDIA card, but this PyTorch can't use it" if shutil.which("nvidia-smi") else ", without a graphics card") + ". Slower: check that each camera gets 1 look/s or more"
+
 def load_rfdetr(weights=None, size="medium"):
     """RF-DETR (Apache 2.0). weights=None -> COCO-pretrained. Reads num_classes from a fine-tuned checkpoint."""
     if size not in RFDETR_SIZES: raise ValueError(f"size must be one of {RFDETR_SIZES} (the Apache-2.0 sizes)")
