@@ -40,6 +40,8 @@ mainship tests the picture before it saves a camera, and starts watching it stra
 - **One camera is enough for an alert.** It takes 3-4 seconds when it is sure, about 10 when it is not, longer at under one or two looks a second. Direction, 3D position and checks against known
   aircraft need the camera's position (Calibrate).
 - **Speed:** without a graphics card a camera gets a look every second or few, and more cameras share that. Fast fly-pasts can be missed.
+- **History** keeps a picture and a short clip of every alert, on your computer, for 30 days. Answer "Was it a drone?" there at any time. Testing it at your site? Follow the
+  [tester guide](docs/TESTER_GUIDE.md); `tools/trial_report.py` makes a one-page report at the end.
 - The console answers this computer only and has no login. For a site with several people use `tools/setup_site.py` (logins with two-factor).
 
 From the command line: `python -m mainship find-cameras` and `python -m mainship add-camera site.yaml --host 192.168.1.20 --user viewer`.
@@ -199,7 +201,7 @@ check the error (aim for < 2 px ≈ < 1 m at 1 km), Apply. 5. Plug in an ADS-B r
 
 
 ## Privacy
-A site stores camera images, every fused position and any Remote ID data, which can include a drone operator's position.
+A site stores pictures and short clips of alerts (30 days unless you change it), every fused position and any Remote ID data, which can include a drone operator's position.
 In the EU and UK that is personal data: whoever runs the site is the data controller and must have a lawful basis, tell
 people where cameras are, and set a retention period. mainship's developers do not receive any of this data.
 
