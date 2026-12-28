@@ -46,3 +46,12 @@ def test_a_settled_bird_does_not_alert_when_its_best_view_ends():
         T.current = set(V); am.update(t, {1: T}, V)
         if st.q("SELECT * FROM alerts"): opened.append(t)
     assert 15.5 < opened[0] < 17                                        # not at once; but if nothing says bird any more for 5 s, it alerts after all
+
+
+def test_two_flickers_that_never_moved_wait_like_a_single_camera():
+    """Blocks of compressed video at the horizon, in two cameras at once, on a real Mac (28 Dec 2026)."""
+    still = lambda **k: dict(a(**k), moved=.2); V = lambda **k: {("cam2", 1): still(**k), ("cam3", 1): still(**k)}
+    assert play(V(duration=2.3), []) == 0
+    assert play(V(duration=12.0), []) == 1                                                             # still there after 10 s: a hovering drone does that
+    assert play({k: dict(v, type="drone") for k, v in V(duration=2.3).items()}, []) == 1               # the detector says drone
+    assert play({("cam2", 1): still(), ("cam3", 1): dict(a(), moved=3.0)}, []) == 1                    # one camera saw it move

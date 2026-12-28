@@ -48,6 +48,7 @@ def path_ok(T):
     wobble = float(np.sqrt((res ** 2).sum(1)).mean()); rng = float(np.linalg.norm(q[:, 1:3], axis=1).mean())
     return wobble <= max(WOBBLE_FLOOR_M, MAX_WOBBLE * rng)
 
+STILL = 1.0                  # moved by less than its own size since first seen
 BIRD_MEMORY_S = 5.0          # an object placed by several cameras and settled on as a bird doesn't alert the moment the one camera that saw it best loses it
 
 
@@ -65,6 +66,8 @@ class AlertManager:
             # a single camera (no 3D fix) needs more evidence before it may alert
             # nor does a view that points at a known plane: what is left must stand on its own
             own = [k for k in T.current if k not in getattr(T, "plane_views", ())]; alone = T.bearing_only or (len(own) < len(T.current) and len({k[0] for k in own}) < 2)
+            # a speck that never moved, in any camera, and that no model called a drone: two cameras can both see a flicker of compressed video. No quick alert
+            alone = alone or all(a["type"] == "unknown" and a.get("moved", 9) < STILL for a in A)
             confirmed = any(a["confirmed"] and (not alone or a["duration"] >= BEARING_ONLY_CONFIRM_S or a.get("sure")) for a in (analyses[k] for k in own if k in analyses))
             best = max(A, key=lambda a: (a["type"] not in ("unknown", "drone"), a["type_conf"] * a["n"]))
             if "bird check" in view["pattern"]: confirmed = False     # the best view hasn't finished its bird check yet

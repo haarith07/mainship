@@ -38,4 +38,5 @@ jobs:
         if: always()
         run: |
           pip install -r requirements.txt pytest httpx lxml
+          python tools/make_test_site.py --out data/demo
           pytest -q -rs

@@ -130,6 +130,8 @@ def analyse(tr, interval=0.0):
             bird_pending = False; out["no_bird_check"] = True; out["pattern"] = p + " (too few frames for wing-beat check)"
     if bird_pending and p not in ("classifier: not a drone",): out["pattern"] = p + " (bird check…)"
     out["confirmed"] = dur >= CONFIRM_S and nd <= 0.5 and not p.startswith("flapping") and not bird_pending
+    moved = float(np.linalg.norm(np.percentile(c, 90, axis=0) - np.percentile(c, 10, axis=0))) / max(size, 1)      # ignores single jumps of the box
+    out["moved"] = round(moved, 2)                             # in its own sizes, over its whole life
     k = int(recent.sum()); found = k / max(1.0, min(dur, FLAP_WINDOW_S) / max(interval, 1e-3)) if interval else 1.0
     if interval * SURE_LOOKS > FLAP_WINDOW_S and n >= SURE_LOOKS:            # slow computer: 4 s never holds enough looks, so judge the last few however long they took
         k = SURE_LOOKS; found = k / max(1.0, float(t[-1] - t[-k]) / interval + 1)

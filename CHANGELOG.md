@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Sites with two or more cameras: a speck that never moves and that the detector has not called a drone waits 10 seconds instead of 2.
 - Sites with two or more cameras: a bird recognised by its wing beats no longer raises an alert the moment the camera that saw it best loses it.
 - Sites with two or more cameras and flight data: a known plane in one camera and a bird close to another could line up by chance and raise a short false alert.
   A camera view that points at a known plane no longer counts towards an alert.
