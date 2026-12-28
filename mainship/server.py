@@ -122,7 +122,7 @@ def create_app(engine):
     def logout():
         r = JSONResponse({"ok": True}); r.delete_cookie(COOKIE); return r
     @app.get("/api/me")
-    def me(request: Request): return dict(user_of(request) or {}, auth=auth is not None)
+    def me(request: Request): return dict(user_of(request) or {}, auth=auth is not None, local_only=local_only)
 
     # ---------- live state ----------
     @app.get("/api/state")
