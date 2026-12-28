@@ -71,3 +71,10 @@ def test_a_blocked_search_does_not_stop_you(app, monkeypatch):
     login(c, "boss", "boss-password-1"); assert [x["host"] for x in c.get("/api/setup/cameras").json()["found"]] == ["10.0.0.7"]
     monkeypatch.setattr(cameras, "video_ports", lambda *a, **k: []); r = c.get("/api/setup/cameras"); assert r.status_code == 503 and "type the camera" in r.json()["detail"]
     monkeypatch.setattr(cameras, "open_ports", lambda *a, **k: []); r = c.post("/api/setup/cameras", json=dict(name="a", host="10.0.0.8")); assert r.status_code == 400 and "nothing answers" in r.json()["detail"]
+
+def test_same_camera_twice_is_refused(app):
+    c, e, _ = app; login(c, "boss", "boss-password-1"); cam = MjpegCam()
+    try:
+        url = cam.url; assert c.post("/api/setup/cameras", json=dict(name="gate", url=url)).status_code == 200
+        r = c.post("/api/setup/cameras", json=dict(name="gate2", url=url)); assert r.status_code == 400 and "already added, as gate" in r.text and len(e.workers) == 1
+    finally: cam.close()

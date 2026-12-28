@@ -202,6 +202,8 @@ def create_app(engine):
         if not adding.acquire(blocking=False): raise HTTPException(409, "another camera is being added")
         try:
             src, w, h, fps = camera_cli.connect(host or None, url or None, b.make or None, b.channel, b.username or None, b.password)
+            twin = next((c.get("id") for c in engine.cfg.get("cameras") or [] if cameras.normalise(c.get("source")) == cameras.normalise(src)), None)
+            if twin: raise ValueError(f"That camera is already added, as {twin}. Twice would mean two alerts for everything it sees")
             engine.add_camera(cameras.camera_entry(b.name, src, w, h, pos, az, hfov=b.fov), by=u["name"])
         except cameras.CameraError as e: raise HTTPException(400, str(e))
         except (ValueError, AssertionError) as e: raise HTTPException(400, str(e))
