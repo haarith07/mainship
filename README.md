@@ -24,6 +24,16 @@ long-range mode is experimental. Details and every other mode: [The detector](#w
 
 ## Connect your cameras
 
+The easy way, no git or Python needed ([with steps](https://mainship.co/get)):
+
+```bash
+curl -fsSL https://www.mainship.co/get.sh | sh        # Mac and Linux, in Terminal
+irm https://www.mainship.co/get.ps1 | iex             # Windows, in PowerShell
+```
+
+The scripts are [`install/get.sh`](install/get.sh) and [`install/get.ps1`](install/get.ps1). They put everything in one folder, `mainship`, in your user folder, and add a desktop icon on Mac
+and Windows. Or with git:
+
 ```bash
 git clone --depth 1 https://github.com/haarith07/mainship && cd mainship
 python3 start.py            # Windows: py start.py

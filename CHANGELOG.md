@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Install with one line** on Mac, Windows and Linux, without git or Python. Run it again to update; cameras and history stay.
 - **Phone alerts (optional):** a new page in the console connects this computer to [mainship Cloud](https://mainship.co/cloud), a paid service that sends alerts to
   your phone anywhere and warns you when the computer or a camera goes quiet. Off unless you paste a key. It never sends video, camera passwords or your position; the
   code is `mainship/cloud.py`. The detector stays free, and the ntfy phone message (`phone:` in the site file) still works without it.
