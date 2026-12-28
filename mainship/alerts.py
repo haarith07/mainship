@@ -60,7 +60,9 @@ class AlertManager:
             view = max(A, key=lambda a: a["size_px"])
             rejected = view["not_drone"] > 0.5 or view["pattern"].startswith(("flapping", "classifier"))
             # a single camera (no 3D fix) needs more evidence before it may alert
-            confirmed = any(a["confirmed"] and (not T.bearing_only or a["duration"] >= BEARING_ONLY_CONFIRM_S or a.get("sure")) for a in A)
+            # nor does a view that points at a known plane: what is left must stand on its own
+            own = [k for k in T.current if k not in getattr(T, "plane_views", ())]; alone = T.bearing_only or (len(own) < len(T.current) and len({k[0] for k in own}) < 2)
+            confirmed = any(a["confirmed"] and (not alone or a["duration"] >= BEARING_ONLY_CONFIRM_S or a.get("sure")) for a in (analyses[k] for k in own if k in analyses))
             best = max(A, key=lambda a: (a["type"] not in ("unknown", "drone"), a["type_conf"] * a["n"]))
             if "bird check" in view["pattern"]: confirmed = False     # the best view hasn't finished its bird check yet
             known = getattr(T, "aircraft", None)

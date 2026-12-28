@@ -159,9 +159,12 @@ def annotate(targets, t, cams, flights=None, rid=None):
     rid_alive = bool(rid) and (rid.kind == "replay" or rid.store.alive(t, 60))
     for T in targets.values():
         if not hasattr(T, "current") or t - T.last_t > 0.01: continue
-        T.aircraft = T.remote_id = None
+        T.aircraft = T.remote_id = None; T.plane_views = set()
         if all(k[0] in cams and not getattr(cams[k[0]], "placed", True) for k in T.current):
             T.rid_state = "camera not placed"; continue       # its bearings mean nothing: never match (and so silence) on them
+        # Views that point straight at a plane we know of. Two lines of sight can cross by chance: a bird close to one camera and that plane behind it
+        # in another make an "object" that is neither. Such a view may not vouch for a drone (alerts.py).
+        if ac: T.plane_views = {k for k in T.current if k[0] in cams and k in getattr(T, "rays", {}) and match_ray(cams[k[0]].pos, T.rays[k], ac, t, 1.0)}
         if not T.bearing_only and T.hist:
             p = np.asarray(T.hist[-1][1])
             m = match_point(p, ac, t, gate_xy=300, gate_z=200) if ac else None

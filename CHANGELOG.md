@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Sites with two or more cameras and flight data: a known plane in one camera and a bird close to another could line up by chance and raise a short false alert.
+  A camera view that points at a known plane no longer counts towards an alert.
 - **Windows with an NVIDIA card:** the first install now gets the version that uses the card. Before, mainship ran on the processor only, many times slower. If you
   installed it earlier, the next start does this by itself.
 - Linux without an NVIDIA card: the install is several GB smaller.
