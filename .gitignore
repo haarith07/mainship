@@ -13,3 +13,4 @@ calibration.yaml
 *.key
 .env
 .run/
+cloud.json

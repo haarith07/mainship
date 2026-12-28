@@ -42,6 +42,8 @@ mainship tests the picture before it saves a camera, and starts watching it stra
 - **Speed:** without a graphics card a camera gets a look every second or few, and more cameras share that. Fast fly-pasts can be missed.
 - **History** keeps a picture and a short clip of every alert, on your computer, for 30 days. Answer "Was it a drone?" there at any time. Testing it at your site? Follow the
   [tester guide](docs/TESTER_GUIDE.md); `tools/trial_report.py` makes a one-page report at the end.
+- **On your phone, anywhere (optional):** [mainship Cloud](https://mainship.co/cloud) sends alerts to your phone and warns you if the computer or a camera goes quiet. It's a paid extra (first month free, then $19 a month). Paste
+  its key under **Phone alerts**. Never your video or camera passwords: see `mainship/cloud.py`.
 - The console answers this computer only and has no login. For a site with several people use `tools/setup_site.py` (logins with two-factor).
 
 From the command line: `python -m mainship find-cameras` and `python -m mainship add-camera site.yaml --host 192.168.1.20 --user viewer`.

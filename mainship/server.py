@@ -38,6 +38,9 @@ class NewCamera(BaseModel):
     lat: float | None = None; lon: float | None = None; height: float | None = None; azimuth: float | None = None
     fov: float | None = None      # horizontal field of view, degrees
 
+class CloudSet(BaseModel):
+    key: str = ""; pictures: bool | None = None; test: bool = False
+
 class CalApply(BaseModel):
     azimuth: float; elevation: float; hfov: float; roll: float = 0.0
 
@@ -215,6 +218,24 @@ def create_app(engine):
         except OSError: raise HTTPException(500, "could not write the site file")
         finally: adding.release()
         return dict(ok=True)
+
+    # ---------- phone alerts through mainship Cloud (admin: it sends alerts off the site) ----------
+    @app.get("/phone")
+    def phone_page(u=Depends(need("admin"))): return FileResponse(os.path.join(WEB, "phone.html"))
+    @app.get("/api/setup/cloud")
+    def cloud_get(u=Depends(need("admin"))): return engine.cloud.status()
+    @app.post("/api/setup/cloud")
+    def cloud_set(b: CloudSet, u=Depends(need("admin"))):
+        try:
+            if b.key: engine.cloud.connect(b.key); engine.store.event(0.0, "cloud_connected", None, by=u["name"])
+            if b.pictures is not None: engine.cloud.pictures(b.pictures)
+            if b.test: engine.cloud.test()
+        except ValueError as e: raise HTTPException(400, str(e))
+        except OSError: raise HTTPException(500, "could not save the key")
+        return engine.cloud.status()
+    @app.delete("/api/setup/cloud")
+    def cloud_off(u=Depends(need("admin"))):
+        engine.cloud.disconnect(); engine.store.event(0.0, "cloud_disconnected", None, by=u["name"]); return engine.cloud.status()
 
     # ---------- calibration ----------
     @app.get("/api/calibration")

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Phone alerts (optional):** a new page in the console connects this computer to [mainship Cloud](https://mainship.co/cloud), a paid service that sends alerts to
+  your phone anywhere and warns you when the computer or a camera goes quiet. Off unless you paste a key. It never sends video, camera passwords or your position; the
+  code is `mainship/cloud.py`. The detector stays free, and the ntfy phone message (`phone:` in the site file) still works without it.
 - Sites with two or more cameras: a speck that never moves and that the detector has not called a drone waits 10 seconds instead of 2.
 - Sites with two or more cameras: a bird recognised by its wing beats no longer raises an alert the moment the camera that saw it best loses it.
 - Sites with two or more cameras and flight data: a known plane in one camera and a bird close to another could line up by chance and raise a short false alert.

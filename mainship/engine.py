@@ -9,6 +9,7 @@ from .alerts import AlertManager
 from .store import Store
 from .priors import prior
 from .proof import Proof
+from .cloud import Cloud
 from .geo import site_from_cfg
 from . import feeds
 from .outputs import Outputs
@@ -264,6 +265,7 @@ class Engine:
         self.state = {}; self.lock = threading.Lock(); self.stop = False; self.analyses = {}; self.air = []; self.rids = []
         self.outputs = Outputs(cfg.get("outputs"), self.geo, site_name=self.site.get("name"),
                                cameras=[c["id"] for c in cfg.get("cameras", [])])   # MQTT, webhook, CoT/TAK, VMS, SAPIENT (mainship/outputs.py)
+        self.cloud = Cloud(self)                                                 # phone alerts through mainship.co, off without a key (mainship/cloud.py)
 
     def _worker(self, cam, c):
         cfg = self.cfg
@@ -301,7 +303,7 @@ class Engine:
 
     def start(self):
         for w in self.workers: w.start()
-        threading.Thread(target=self._loop, daemon=True).start(); return self
+        threading.Thread(target=self._loop, daemon=True).start(); self.cloud.start(); return self
 
     def _loop(self):
         counted = time.monotonic()
