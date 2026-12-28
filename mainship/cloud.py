@@ -11,7 +11,7 @@ import cv2
 from . import __version__
 from .cameras import is_live
 
-URL = "https://mainship.co/api/cloud/device"
+URL = "https://www.mainship.co/api/cloud/device"       # www: the bare name only redirects there, and the key never follows a redirect
 BEAT_S, LOOK_S, KEEP_S = 120.0, 1.0, 7 * 86400
 KEY = re.compile(r"msk_[A-Za-z0-9_-]{20,80}")
 BAD = ("error", "no signal", "stopped", "ended")
