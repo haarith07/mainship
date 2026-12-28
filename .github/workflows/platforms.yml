@@ -13,7 +13,7 @@ jobs:
       matrix:
         os: [macos-15, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,6 +24,9 @@ jobs:
           python -c "import shutil; shutil.copytree('.', '../Zoë test/mainship')"
           cd "../Zoë test/mainship"
           python .github/first_run.py
+      - name: the one-line install from nothing
+        if: always()
+        run: python .github/first_install.py ../installed
       - name: the version for an NVIDIA card can be installed next to the detector
         if: runner.os == 'Windows'
         run: |

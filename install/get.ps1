@@ -1,0 +1,29 @@
+# Puts mainship on a Windows computer and starts it. No Python or git needed.
+#     irm https://www.mainship.co/get.ps1 | iex
+# Everything goes in one folder, mainship in your user folder. Run it again to update: your cameras and history stay. To remove it, delete that folder and the desktop icon.
+& {
+  $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  $dir = if ($env:MAINSHIP_DIR) { $env:MAINSHIP_DIR } else { Join-Path $HOME 'mainship' }
+  $src = if ($env:MAINSHIP_SRC) { $env:MAINSHIP_SRC } else { 'https://github.com/haarith07/mainship/archive/refs/heads/main.zip' }
+  if (Test-Path (Join-Path $dir '.git')) { Write-Host "$dir is a git copy already. Start it with: py start.py"; return }
+  if ((Test-Path $dir) -and -not (Test-Path (Join-Path $dir 'start.py'))) { Write-Host "There is already something else in $dir. Move it first."; return }
+  $tmp = Join-Path ([IO.Path]::GetTempPath()) ('mainship-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory $tmp | Out-Null
+  try {
+    Write-Host "`nGetting mainship ..."
+    Invoke-WebRequest -UseBasicParsing $src -OutFile "$tmp\mainship.zip"; Expand-Archive "$tmp\mainship.zip" "$tmp\new"
+    $new = (Get-ChildItem "$tmp\new" -Directory | Select-Object -First 1).FullName
+    if (-not (Test-Path "$new\start.py")) { Write-Host 'The download was not complete. Run it again.'; return }
+    New-Item -ItemType Directory -Force "$dir\.run\bin" | Out-Null; Copy-Item "$new\*" $dir -Recurse -Force
+    if (-not (Test-Path "$dir\.run\bin\uv.exe")) {
+      $cpu = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
+      Invoke-WebRequest -UseBasicParsing "https://github.com/astral-sh/uv/releases/latest/download/uv-$cpu-pc-windows-msvc.zip" -OutFile "$tmp\uv.zip"
+      Expand-Archive "$tmp\uv.zip" "$tmp\uv"; Copy-Item (Get-ChildItem "$tmp\uv" -Recurse -Filter uv.exe | Select-Object -First 1).FullName "$dir\.run\bin\uv.exe"
+    }
+  } catch { Write-Host "It could not be downloaded: $($_.Exception.Message)`nCheck the internet connection and run it again."; return }
+  finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+  # a small starter, made on this computer: double-click it next time
+  Set-Content "$dir\mainship.bat" "@echo off`r`ntitle mainship`r`ncd /d `"%~dp0`"`r`n.run\bin\uv.exe run -q --no-project --python 3.12 start.py`r`nif errorlevel 1 pause" -Encoding ASCII
+  try { $s = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'mainship.lnk')); $s.TargetPath = "$dir\mainship.bat"; $s.WorkingDirectory = $dir; $s.Save(); Write-Host 'Next time, double-click mainship on your desktop.' } catch { Write-Host "Next time, open $dir\mainship.bat" }
+  if (-not $env:MAINSHIP_NO_START) { & "$dir\mainship.bat" }
+}
