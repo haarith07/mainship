@@ -7,6 +7,8 @@
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $dir = if ($env:MAINSHIP_DIR) { $env:MAINSHIP_DIR } else { Join-Path $HOME 'mainship' }
   $src = if ($env:MAINSHIP_SRC) { $env:MAINSHIP_SRC } else { 'https://github.com/haarith07/mainship/archive/refs/heads/main.zip' }
+  # that folder name is taken by something else: leave it alone and use the next one
+  if (-not $env:MAINSHIP_DIR -and (Test-Path $dir) -and ((Test-Path (Join-Path $dir '.git')) -or -not (Test-Path (Join-Path $dir 'start.py')))) { $dir = Join-Path $HOME 'mainship-app'; Write-Host "The folder $HOME\mainship is already in use, so mainship goes in $dir." }
   if (Test-Path (Join-Path $dir '.git')) { Write-Host "$dir is a git copy already. Start it with: py start.py"; return }
   if ((Test-Path $dir) -and -not (Test-Path (Join-Path $dir 'start.py'))) { Write-Host "There is already something else in $dir. Move it first."; return }
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ('mainship-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory $tmp | Out-Null
