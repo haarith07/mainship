@@ -48,6 +48,9 @@ def path_ok(T):
     wobble = float(np.sqrt((res ** 2).sum(1)).mean()); rng = float(np.linalg.norm(q[:, 1:3], axis=1).mean())
     return wobble <= max(WOBBLE_FLOOR_M, MAX_WOBBLE * rng)
 
+BIRD_MEMORY_S = 5.0          # an object placed by several cameras and settled on as a bird doesn't alert the moment the one camera that saw it best loses it
+
+
 class AlertManager:
     def __init__(self, store): self.store = store; self.by_target = {}; self.alerts = {}
     def update(self, t, targets, analyses):
@@ -68,13 +71,14 @@ class AlertManager:
             known = getattr(T, "aircraft", None)
             if known: rejected = False
             T.reject_streak = (getattr(T, "reject_streak", 0) + 1) if rejected else 0
+            if T.reject_streak >= 10: T.not_drone_t = t             # ~2 s of agreement that this is a bird or other non-drone
             ok_now = confirmed and not rejected and not known
             T.confirm_streak = (getattr(T, "confirm_streak", 0) + 1) if ok_now else 0
             T.verdict = dict(type=best["type"], type_conf=best["type_conf"], pattern=view["pattern"] if rejected else best["pattern"],
                              rejected=rejected, confirmed=confirmed and not rejected and not known,
                              known_aircraft=known["callsign"] if known else None, rid=getattr(T, "rid_state", None))
             aid = self.by_target.get(T.id)
-            if aid is None and T.verdict["confirmed"] and t - (T.first_t or t) >= TARGET_MIN_AGE_S and path_ok(T):
+            if aid is None and T.verdict["confirmed"] and t - (T.first_t or t) >= TARGET_MIN_AGE_S and path_ok(T) and (T.bearing_only or t - getattr(T, "not_drone_t", -1e9) >= BIRD_MEMORY_S):
                 aid = self.same_object(T, targets, t)
                 if aid is not None:                               # the same object, re-found: keep its alert (and any decision)
                     a = self.alerts[aid]; self.by_target[T.id] = aid; old = a["target"]; a["target"] = T.id

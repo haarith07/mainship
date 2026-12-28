@@ -34,3 +34,15 @@ def test_annotate_finds_the_view_that_points_at_the_plane():
     T = NS(current={("cam1", 1), ("cam2", 1)}, rays={("cam1", 1): unit(np.array([300.0, 500.0, 120.0])), ("cam2", 1): unit(plane - cams["cam2"].pos)}, last_t=1.0, bearing_only=False, hist=[(1.0, np.array([300.0, 500.0, 120.0]))])
     flights = NS(current=lambda t: [dict(id="4ca9f1", callsign="LZ-PLV", x=400.0, y=3000.0, z=1000.0, t=t)])
     annotate({1: T}, 1.0, cams, flights); assert T.plane_views == {("cam2", 1)} and T.aircraft is None
+
+
+def test_a_settled_bird_does_not_alert_when_its_best_view_ends():
+    """20 s of wing beats in the nearest camera, then that camera loses it and only the far views are left (found with other camera noise, 28 Dec 2026)."""
+    st = Store(":memory:"); am = AlertManager(st); T = NS(id=1, bearing_only=False, current=set(), first_t=1.0, last_t=1.0, hist=[], rays={}, aircraft=None, remote_id=None); opened = []
+    near = dict(a(False, 20, 13), pattern="flapping (bird-like)", not_drone=.9)
+    for i in range(100):
+        t = 1 + i / 5; T.last_t = t; T.hist.append((t, np.array([10.0 * t, 500.0, 100.0]))); V = {("cam2", 1): a(), ("cam3", 1): a()}
+        if t < 11: V[("cam1", 1)] = near
+        T.current = set(V); am.update(t, {1: T}, V)
+        if st.q("SELECT * FROM alerts"): opened.append(t)
+    assert 15.5 < opened[0] < 17                                        # not at once; but if nothing says bird any more for 5 s, it alerts after all
