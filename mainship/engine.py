@@ -14,6 +14,7 @@ from .geo import site_from_cfg
 from . import feeds
 from .outputs import Outputs
 from .look import Looker, Turns
+from . import light
 from .cameras import LiveSource, is_live, normalise, add_to_site, remove_from_site
 from .snug import snug
 
@@ -107,7 +108,7 @@ class CameraWorker(threading.Thread):
         self.cam, self.source, self.det_cfg, self.clock, self.loop, self.every = cam, source, det_cfg, clock, loop, every
         self.speed = float(speed)
         self.tracker = Tracker(); self.lock = threading.Lock(); self.snapshot = {}; self.jpeg = None; self.last_frame = None; self.alerting = set(); self.watched = 0.0; self._own_picture = False
-        self.status = dict(state="starting", fps=0.0, dets=0); self.stop = False; self.t = 0.0; self.ring = None; self.looked = (0.0, None)      # ring: the last seconds, for an alert's clip; looked: the picture the last look was at
+        self.status = dict(state="starting", fps=0.0, dets=0); self.stop = False; self.t = 0.0; self.ring = None; self.light = light.Light(); self.looked = (0.0, None)      # ring: the last seconds, for an alert's clip; looked: the picture the last look was at
         self._snug = det_cfg.get("kind") == "rfdetr"; self._marks = {}
 
     def run(self):
@@ -138,7 +139,7 @@ class CameraWorker(threading.Thread):
             else:
                 look.watch(frame); near = self._followed(t)
                 if not look.due(t, near):
-                    self.last_frame = frame                    # nothing moves, nothing followed: leave the detector to others
+                    self.last_frame = frame; self.status["dark"] = self.light.look(t, frame)                    # nothing moves, nothing followed: leave the detector to others
                     self.status["delay_s"] = 0.0; continue
                 looked = []
                 def latest():
@@ -192,13 +193,13 @@ class CameraWorker(threading.Thread):
     def _process(self, dets, frame, t):
         if frame.shape[1] != self.cam.width or frame.shape[0] != self.cam.height:
             self.cam.width, self.cam.height = frame.shape[1], frame.shape[0]
-        self.last_frame = frame
+        self.last_frame = frame; dark = self.status["dark"] = self.light.look(t, frame)
         if self._snug: dets = self._fitted(dets, frame)
         self.tracker.update(t, dets); self._n += 1
         snap = {}
         for tr in self.tracker.live(t):
             if t - tr.last_t > max(0.4, 1.5 * self.tracker.interval): continue
-            snap[tr.id] = (tr.last_t, tr.last, analyse(tr, self.tracker.interval), [(round((b[0] + b[2]) / 2), round((b[1] + b[3]) / 2)) for b in (h[1].shown() for h in tr.hist[-40:])])
+            snap[tr.id] = (tr.last_t, tr.last, light.judge(analyse(tr, self.tracker.interval), dark), [(round((b[0] + b[2]) / 2), round((b[1] + b[3]) / 2)) for b in (h[1].shown() for h in tr.hist[-40:])])
         with self.lock: self.snapshot = snap; self.looked = (t, frame)
         if self.ring is not None and not self._own_picture: self.ring.add(t, frame)
         self.status.update(dets=len(dets), slow=self.tracker.interval * FLAP_MIN_SAMPLES > FLAP_WINDOW_S); now = time.monotonic()
@@ -245,7 +246,7 @@ class CameraWorker(threading.Thread):
             red = tid in self.alerting; amber = not red and a["confirmed"]; p = a["pattern"].split(" (")[0]
             col = (82, 82, 224) if red else (58, 163, 232) if amber else (170, 170, 170); w = 2 if red or amber else 1
             text = f"DRONE {a['type'] if a['type'] not in ('unknown', 'drone', 'not_drone') else ''}".strip() if red else "possible drone" if amber else \
-                   "bird" if p.startswith("flapping") else p[12:] if p.startswith("classifier: ") else "checking"
+                   "bird" if p.startswith("flapping") else p[12:] if p.startswith("classifier: ") else "too dark" if a.get("dark") else "checking"
             if red and len(trail) > 1 and self.tracker.interval < 0.25: cv2.polylines(im, [(np.array(trail) * k).astype(np.int32)], False, col, 1, cv2.LINE_AA)
             x0, y0, x1, y1 = (int(v * k) for v in self._where(tid, d, frame)); cv2.rectangle(im, (x0 - 4, y0 - 4), (x1 + 4, y1 + 4), col, w)
             cv2.putText(im, text, (max(2, x0 - 4), max(14, y0 - 9)), cv2.FONT_HERSHEY_SIMPLEX, 0.5 if w == 2 else 0.4, col, 1, cv2.LINE_AA)

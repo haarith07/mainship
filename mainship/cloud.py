@@ -1,7 +1,7 @@
 """mainship Cloud (optional, https://mainship.co/cloud): alerts on your phone anywhere, and a warning when this computer goes quiet.
 
 Off until a site key is pasted in the console (Phone alerts) or `python -m mainship.cloud <site.yaml> <key>` is run. It then sends, over HTTPS:
-  - every 2 minutes: the version, the names of the cameras, and whether each gives a picture
+  - every 2 minutes: the version, the names of the cameras, and whether each gives a picture it can use
   - each alert: its time, cameras, state and your answer. Its picture too, only if you turn pictures on.
 It never sends video, camera addresses or passwords, or the site's position. It runs beside the watching: a slow or missing connection never
 holds up detection, and alerts wait in the database until the connection is back. The key is kept in cloud.json next to the site file."""
@@ -77,7 +77,7 @@ class Cloud:
 
     # ---------- what is sent ----------
     def beat(self):
-        return dict(version=__version__, cameras=[dict(id=w.cam.id, ok=w.status.get("state") not in BAD) for w in list(self.engine.workers)])
+        return dict(version=__version__, cameras=[dict(id=w.cam.id, ok=w.status.get("state") not in BAD and not w.status.get("dark"), **(dict(why="dark") if w.status.get("dark") else {})) for w in list(self.engine.workers)])
     def _live(self, names):
         """An alert from a recorded file is a test: it must not look like a real one on someone's phone."""
         src = {w.cam.id: w.source for w in list(self.engine.workers)}; known = [src[c] for c in names if c in src]
