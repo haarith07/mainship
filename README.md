@@ -57,7 +57,7 @@ mainship tests the picture before it saves a camera, and starts watching it stra
 - The console answers this computer only and has no login. For a site with several people use `tools/setup_site.py` (logins with two-factor).
 
 From the command line: `python -m mainship find-cameras` and `python -m mainship add-camera site.yaml --host 192.168.1.20 --user viewer`.
-Tested so far with stand-in network cameras (H.264, H.265, logins, dropouts, freezes), **not yet across real makes**: if yours doesn't connect, please open an issue.
+Tested so far with stand-in network cameras (H.264, H.265, logins, dropouts, freezes), **not yet across real makes**: got one? [Be the first on the list](docs/CAMERAS.md), working or not.
 
 ## Get the model
 

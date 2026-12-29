@@ -1,0 +1,24 @@
+name: Camera report
+description: You connected a camera to mainship, or tried to
+title: "Camera: "
+labels: ["camera"]
+body:
+  - type: markdown
+    attributes: {value: "Please leave out passwords, full camera addresses and pictures of your home."}
+  - type: input
+    id: model
+    attributes: {label: Make and model, placeholder: "for example Reolink RLC-810A"}
+    validations: {required: true}
+  - type: dropdown
+    id: result
+    attributes: {label: "Did it connect?", options: ["Yes, first time", "Yes, after some trying", "No"]}
+    validations: {required: true}
+  - type: input
+    id: hours
+    attributes: {label: "How long did it run?", placeholder: "for example 3 hours"}
+  - type: input
+    id: computer
+    attributes: {label: Computer it ran on, placeholder: "for example Mac mini M2, or Windows PC with an NVIDIA card"}
+  - type: textarea
+    id: notes
+    attributes: {label: "Anything we should know?", description: "False alerts, a picture that stopped, a step that was confusing"}
