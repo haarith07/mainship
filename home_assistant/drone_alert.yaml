@@ -1,0 +1,58 @@
+blueprint:
+  name: Drone alert from mainship
+  description: >-
+    Sends a message with the picture to your phone when mainship sees a possible drone. You can add your own actions too, like a light or a siren.
+    It can be wrong, so look before you act.
+  domain: automation
+  source_url: https://github.com/haarith07/mainship/blob/main/home_assistant/drone_alert.yaml
+  input:
+    drone:
+      name: Drone sensor
+      description: The "Drone" sensor that mainship made. To use one camera only, pick "Drone on" that camera.
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: binary_sensor
+    picture:
+      name: Last drone picture
+      description: The "Last drone" image that mainship made.
+      selector:
+        entity:
+          filter:
+            - integration: mqtt
+              domain: image
+    phone:
+      name: Phone
+      description: A phone with the Home Assistant app.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    also:
+      name: Also do this
+      description: Anything else to do, for example turn on the yard light.
+      default: []
+      selector:
+        action: {}
+variables:
+  picture: !input picture
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: state
+    entity_id: !input drone
+    from: "off"
+    to: "on"
+actions:
+  - domain: mobile_app
+    type: notify
+    device_id: !input phone
+    title: Possible drone
+    message: "Seen at {{ now().strftime('%H:%M') }}. It can be wrong, so look before you act."
+    data:
+      image: "/api/image_proxy/{{ picture }}"
+      tag: mainship-drone
+  - choose: []
+    default: !input also
+  - delay: "00:01:00"

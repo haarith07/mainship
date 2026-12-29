@@ -90,6 +90,12 @@ cameras ─► detector ─► tracker ─► behaviour ─┐
 cameras ─► detector ─► tracker ─► behaviour ─┘                        └─► launch zone
 ```
 
+## Home Assistant
+
+mainship appears in Home Assistant by itself, with a **Drone** sensor for each camera and the last picture. A drone can then turn on
+a light, message your phone or start a recording. It uses the cameras you already have, over MQTT, on your own network.
+Set it up in the console in about a minute: [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
+
 ## Connect it to other systems
 
 Every object becomes one JSON detection record ([schema](docs/detection.schema.json)), sent to whatever the site already

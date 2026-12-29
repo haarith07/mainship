@@ -3,6 +3,9 @@
 ## Unreleased
 
 - **Install with one line** on Mac, Windows and Linux, without git or Python. Run it again to update; cameras and history stay.
+- **Home Assistant:** a new page in the console connects mainship to Home Assistant over MQTT. A **Drone** sensor, one for each camera, and the last picture appear by
+  themselves; they turn unavailable if mainship stops. A ready-made phone alert is in `home_assistant/`. See [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
+- A camera whose picture is nearly black says "too dark to see" and raises no alerts.
 - **Phone alerts (optional):** a new page in the console connects this computer to [mainship Cloud](https://mainship.co/cloud), a paid service that sends alerts to
   your phone anywhere and warns you when the computer or a camera goes quiet. Off unless you paste a key. It never sends video, camera passwords or your position; the
   code is `mainship/cloud.py`. The detector stays free, and the ntfy phone message (`phone:` in the site file) still works without it.

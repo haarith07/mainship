@@ -41,6 +41,9 @@ class NewCamera(BaseModel):
 class CloudSet(BaseModel):
     key: str = ""; pictures: bool | None = None; test: bool = False
 
+class HomeSet(BaseModel):
+    host: str = ""; port: int = 1883; username: str = ""; password: str = ""; tls: bool = False; test: bool = False
+
 class CalApply(BaseModel):
     azimuth: float; elevation: float; hfov: float; roll: float = 0.0
 
@@ -238,6 +241,24 @@ def create_app(engine):
     @app.delete("/api/setup/cloud")
     def cloud_off(u=Depends(need("admin"))):
         engine.cloud.disconnect(); engine.store.event(0.0, "cloud_disconnected", None, by=u["name"]); return engine.cloud.status()
+
+    # ---------- Home Assistant, over MQTT on this network ----------
+    @app.get("/home")
+    def home_page(u=Depends(need("admin"))): return FileResponse(os.path.join(WEB, "home.html"))
+    @app.get("/api/setup/home")
+    def home_get(u=Depends(need("admin"))): return engine.home.status()
+    @app.post("/api/setup/home")
+    def home_set(b: HomeSet, u=Depends(need("admin"))):
+        try:
+            if b.host: engine.home.connect(b.host, b.port, b.username, b.password, b.tls); engine.store.event(0.0, "home_connected", None, by=u["name"])
+            if b.test: engine.home.test()
+        except ValueError as e: raise HTTPException(400, str(e))
+        except ImportError: raise HTTPException(400, "paho-mqtt is missing. Install it with: pip install paho-mqtt")
+        except OSError: raise HTTPException(500, "could not save the settings")
+        return engine.home.status()
+    @app.delete("/api/setup/home")
+    def home_off(u=Depends(need("admin"))):
+        engine.home.disconnect(); engine.store.event(0.0, "home_disconnected", None, by=u["name"]); return engine.home.status()
 
     # ---------- calibration ----------
     @app.get("/api/calibration")
