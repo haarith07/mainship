@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Install with one line** on Mac, Windows and Linux, without git or Python. Run it again to update; cameras and history stay.
+- **Frigate:** bring its cameras in with one press each, and see every drone on Frigate's timeline with its recording. See [docs/FRIGATE.md](docs/FRIGATE.md).
 - **Home Assistant:** a new page in the console connects mainship to Home Assistant over MQTT. A **Drone** sensor, one for each camera, and the last picture appear by
   themselves; they turn unavailable if mainship stops. A ready-made phone alert is in `home_assistant/`. See [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
 - A camera whose picture is nearly black says "too dark to see" and raises no alerts.

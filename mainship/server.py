@@ -44,6 +44,9 @@ class CloudSet(BaseModel):
 class HomeSet(BaseModel):
     host: str = ""; port: int = 1883; username: str = ""; password: str = ""; tls: bool = False; test: bool = False
 
+class FrigateSet(BaseModel):
+    url: str = ""; username: str = ""; password: str = ""; camera: str = ""
+
 class CalApply(BaseModel):
     azimuth: float; elevation: float; hfov: float; roll: float = 0.0
 
@@ -259,6 +262,29 @@ def create_app(engine):
     @app.delete("/api/setup/home")
     def home_off(u=Depends(need("admin"))):
         engine.home.disconnect(); engine.store.event(0.0, "home_disconnected", None, by=u["name"]); return engine.home.status()
+
+    # ---------- Frigate, on this network ----------
+    @app.get("/frigate")
+    def frigate_page(u=Depends(need("admin"))): return FileResponse(os.path.join(WEB, "frigate.html"))
+    @app.get("/api/setup/frigate")
+    def frigate_get(u=Depends(need("admin"))): return engine.frigate.status()
+    @app.get("/api/setup/frigate/cameras")
+    def frigate_cams(u=Depends(need("admin"))):
+        try: return dict(cameras=engine.frigate.cameras())
+        except ValueError as e: raise HTTPException(400, str(e))
+    @app.post("/api/setup/frigate")
+    def frigate_set(b: FrigateSet, u=Depends(need("admin"))):
+        try:
+            if b.url: c = engine.frigate.connect(b.url, b.username, b.password); engine.store.event(0.0, "frigate_connected", None, by=u["name"]); return dict(engine.frigate.status(), found=c)
+            if not adding.acquire(blocking=False): raise HTTPException(409, "another camera is being added")
+            try: return engine.frigate.add(b.camera, by=u["name"])
+            finally: adding.release()
+        except cameras.CameraError as e: raise HTTPException(400, str(e))
+        except (ValueError, AssertionError) as e: raise HTTPException(400, str(e))
+        except OSError: raise HTTPException(500, "could not save the settings")
+    @app.delete("/api/setup/frigate")
+    def frigate_off(u=Depends(need("admin"))):
+        engine.frigate.disconnect(); engine.store.event(0.0, "frigate_disconnected", None, by=u["name"]); return engine.frigate.status()
 
     # ---------- calibration ----------
     @app.get("/api/calibration")

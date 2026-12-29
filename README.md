@@ -96,6 +96,11 @@ mainship appears in Home Assistant by itself, with a **Drone** sensor for each c
 a light, message your phone or start a recording. It uses the cameras you already have, over MQTT, on your own network.
 Set it up in the console in about a minute: [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
 
+## Frigate
+
+Already use [Frigate](https://frigate.video)? Bring its cameras in with one press each. Every drone goes on Frigate's timeline, with its own recording:
+[docs/FRIGATE.md](docs/FRIGATE.md).
+
 ## Connect it to other systems
 
 Every object becomes one JSON detection record ([schema](docs/detection.schema.json)), sent to whatever the site already

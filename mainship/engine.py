@@ -10,6 +10,7 @@ from .store import Store
 from .priors import prior
 from .proof import Proof
 from .cloud import Cloud
+from .frigate import Frigate
 from .home import Home
 from .geo import site_from_cfg
 from . import feeds
@@ -269,6 +270,7 @@ class Engine:
                                cameras=[c["id"] for c in cfg.get("cameras", [])])   # MQTT, webhook, CoT/TAK, VMS, SAPIENT (mainship/outputs.py)
         self.cloud = Cloud(self)                                                 # phone alerts through mainship.co, off without a key (mainship/cloud.py)
         self.home = Home(self)                                                   # a "Drone" sensor in Home Assistant, off until a broker is set (mainship/home.py)
+        self.frigate = Frigate(self)                                             # its cameras, and drones on its timeline, off until its address is set (mainship/frigate.py)
 
     def _worker(self, cam, c):
         cfg = self.cfg
@@ -286,7 +288,7 @@ class Engine:
     def remove_camera(self, cid, by="operator"):
         """Stop watching a camera and take it out of the site file. Past alerts stay in the history."""
         w = next(w for w in self.workers if w.cam.id == cid)
-        remove_from_site(self.cfg_path, cid); w.stop = True
+        remove_from_site(self.cfg_path, cid); w.stop = True; self.frigate.forget(cid)
         self.workers = [x for x in self.workers if x is not w]; self.cams[:] = [c for c in self.cams if c.id != cid]    # the fuser may still be on its last tracks
         self.cfg["cameras"] = [c for c in self.cfg.get("cameras") or [] if c.get("id") != cid]
         cal = (yaml.safe_load(open(self.cal_path, encoding="utf-8")) or {}) if os.path.exists(self.cal_path) else {}
@@ -306,7 +308,7 @@ class Engine:
 
     def start(self):
         for w in self.workers: w.start()
-        threading.Thread(target=self._loop, daemon=True).start(); self.cloud.start(); self.home.start(); return self
+        threading.Thread(target=self._loop, daemon=True).start(); self.cloud.start(); self.home.start(); self.frigate.start(); return self
 
     def _loop(self):
         counted = time.monotonic()
