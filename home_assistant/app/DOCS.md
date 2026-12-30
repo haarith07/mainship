@@ -28,6 +28,7 @@ There is nothing to set on the Configuration tab.
 
 - Without a graphics card mainship looks at each camera about once every second or two, and uses a lot of the processor while something moves.
 - "Find cameras" can't search your network from inside Home Assistant: type the camera's address.
+- **Reolink:** many come with the video link switched off. In the Reolink app: the camera's settings, Network, Advanced, Server Settings, then switch on RTSP and ONVIF. Battery models don't have it.
 - Alerts, pictures and camera passwords are kept inside the app and are part of its backup (pictures and clips are left out).
 
 ## Help

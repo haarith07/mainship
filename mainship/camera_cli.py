@@ -70,6 +70,7 @@ def _find_stream(host, port, channel, user, password, onvif_url, say):
             if r: say(f"  found by trying: {C.hide_login(src)}"); return (src, *r)
     if login: raise C.CameraError(login + ". Some makes need a separate camera account made in their app")
     if ports: raise C.CameraError("the camera is there, but it doesn't use a stream address mainship knows. Search for your model's RTSP address and paste it under \"It wasn't found\"")
+    if C.open_ports(host, (C.REOLINK_PORT,)): raise C.CameraError("something is at that address, but its video link is off. If it is a Reolink: " + C.REOLINK_OFF[0].lower() + C.REOLINK_OFF[1:])
     if web or heard: raise C.CameraError("something is at that address, but its video link is off. Switch on RTSP or ONVIF in the camera's own app or web page. " + NO_LINK)
     raise C.CameraError("nothing answers at that address. Check that the camera is on, on the same network as this computer, and that the address is right. " + MAC + NO_LINK)
 
@@ -84,6 +85,7 @@ def connect(host=None, url=None, make=None, channel=1, user=None, password=None,
     except ValueError as e: raise C.CameraError(str(e)) from None
     r, why = _play(tries, say)
     if r: return r
+    if (make or "").lower() == "reolink" and "video port is closed" in why: raise C.CameraError("the camera is there, but its video link is off. " + C.REOLINK_OFF)
     if isinstance(C.normalise(tries[0]), int):
         raise C.CameraError("no picture from this computer's webcam. Close other apps that use it, and allow Terminal to use the camera in your privacy settings")
     raise C.CameraError(why or "no picture. Check the address, the login and that RTSP is switched on")

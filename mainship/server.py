@@ -191,7 +191,9 @@ def create_app(engine):
         out = [dict(host=m["host"], name=m["name"][:60], model=m["model"][:60], added=m["host"] in have) for m in found]
         quiet = [h for h in cameras.video_ports() if h not in {m["host"] for m in found}]          # ONVIF off, but the video port is open
         if blocked and not quiet: raise HTTPException(503, "The network can't be searched. Check this computer is on the same network as the camera. " + camera_cli.MAC + "You can also type the camera's address below")
-        return dict(found=out + [dict(host=h, name="", model="", added=h in have) for h in quiet])
+        seen = {m["host"] for m in found} | set(quiet) | have
+        off = [h for h in cameras.video_ports(port=cameras.REOLINK_PORT) if h not in seen]            # nothing but Reolink's own port answers: say which switch to press
+        return dict(found=out + [dict(host=h, name="", model="", added=h in have) for h in quiet] + [dict(host=h, name="Maybe a Reolink", model="with its video link off", added=False, fix=cameras.REOLINK_OFF) for h in off])
     @app.post("/api/setup/cameras")
     def cam_add(b: NewCamera, u=Depends(need("admin"))):
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", b.name): raise HTTPException(400, "name: letters, numbers, - and _ only")

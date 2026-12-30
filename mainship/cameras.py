@@ -187,6 +187,9 @@ PATHS = {
 
 # tried after the ones above when nobody knows the make: older or cheaper cameras
 MORE_PATHS = ("/h264/ch{ch}/main/av_stream", "/ch{ch}/main/av_stream", "/live0", "/live", "/live/ch00_0", "/11", "/onvif1", "/")
+REOLINK_PORT = 9000                      # Reolink's own app uses it, so it answers even when RTSP and ONVIF are switched off, as they are on many new ones (support.reolink.com, 900000621783)
+REOLINK_OFF = ("In the Reolink app open the camera's settings, then Network, Advanced, Server Settings, and switch on RTSP and ONVIF. "
+               "If the camera is on a Reolink recorder or Home Hub, do it in the recorder's or hub's settings instead. Reolink's battery cameras don't have this")
 RTSP_PORTS, ONVIF_PORTS = (554, 8554), (80, 2020, 8000, 8080, 8899)      # 2020: Tapo; 8000: Reolink
 
 def tidy_url(url):
@@ -335,18 +338,18 @@ def discover(timeout=4.0, address=("239.255.255.250", 3702)):
     finally: [s.close() for s in S]
     return sorted(found.values(), key=lambda m: socket.inet_aton(m["host"]))
 
-def video_ports(timeout=0.8, nets=None):
+def video_ports(timeout=0.8, nets=None, port=None):
     """Addresses on this computer's own private network (its /24) with the usual video port open: cameras with ONVIF switched off.
     Only a connection is opened and closed; nothing is asked and no password is tried."""
     hosts = []; mine = my_addresses()
     for ip in nets or mine:
         n = ipaddress.ip_network(ip + "/24", strict=False)
         if n.is_private: hosts += [str(h) for h in n.hosts() if str(h) not in mine]
-    with ThreadPoolExecutor(128) as ex: ok = list(ex.map(lambda h: bool(open_ports_quick(h, timeout)), hosts))
+    with ThreadPoolExecutor(128) as ex: ok = list(ex.map(lambda h: bool(open_ports_quick(h, timeout, port or RTSP_PORTS[0])), hosts))
     return [h for h, y in zip(hosts, ok) if y]
 
-def open_ports_quick(host, timeout):
-    try: socket.create_connection((host, RTSP_PORTS[0]), timeout).close(); return True
+def open_ports_quick(host, timeout, port):
+    try: socket.create_connection((host, port), timeout).close(); return True
     except OSError: return False
 
 class CameraError(RuntimeError): pass

@@ -66,11 +66,16 @@ def test_a_blocked_search_does_not_stop_you(app, monkeypatch):
     """macOS refuses the search until Terminal may use the local network: typing the address must still work, and nothing may crash."""
     from mainship import cameras
     def no(*a, **k): raise OSError(65, "No route to host")
-    monkeypatch.setattr(cameras, "discover", no); monkeypatch.setattr(cameras, "video_ports", lambda *a, **k: ["10.0.0.7"])
+    monkeypatch.setattr(cameras, "discover", no); monkeypatch.setattr(cameras, "video_ports", lambda *a, port=None, **k: ["10.0.0.7"] + ["10.0.0.9"] * bool(port))
     c, _, _ = app
-    login(c, "boss", "boss-password-1"); assert [x["host"] for x in c.get("/api/setup/cameras").json()["found"]] == ["10.0.0.7"]
+    login(c, "boss", "boss-password-1"); assert [x["host"] for x in c.get("/api/setup/cameras").json()["found"]] == ["10.0.0.7", "10.0.0.9"]
     monkeypatch.setattr(cameras, "video_ports", lambda *a, **k: []); r = c.get("/api/setup/cameras"); assert r.status_code == 503 and "type the camera" in r.json()["detail"]
     monkeypatch.setattr(cameras, "open_ports", lambda *a, **k: []); r = c.post("/api/setup/cameras", json=dict(name="a", host="10.0.0.8")); assert r.status_code == 400 and "nothing answers" in r.json()["detail"]
+
+def test_the_page_names_the_switch_for_a_quiet_reolink(app, monkeypatch):
+    from mainship import cameras
+    monkeypatch.setattr(cameras, "discover", lambda *a, **k: []); monkeypatch.setattr(cameras, "video_ports", lambda *a, port=None, **k: ["10.0.0.9"] if port == cameras.REOLINK_PORT else [])
+    c, _, _ = app; login(c, "boss", "boss-password-1"); f = c.get("/api/setup/cameras").json()["found"]; assert len(f) == 1 and f[0]["host"] == "10.0.0.9" and "Server Settings" in f[0]["fix"]
 
 def test_same_camera_twice_is_refused(app):
     c, e, _ = app; login(c, "boss", "boss-password-1"); cam = MjpegCam()

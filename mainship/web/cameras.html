@@ -62,7 +62,7 @@ $('find').onclick=async()=>{$('find').disabled=true;$('find').textContent='Looki
   try{const j=await call();if(!j.found.length){const p=document.createElement('p');p.style.marginTop='12px';p.textContent="None found. Check the camera is on and on this network, and switch on RTSP or ONVIF in its own app. You can also type its address below. Battery cameras and Ring, Blink or Nest usually can't be used.";$('found').append(p)}
     for(const c of j.found){const b=document.createElement('button');b.type='button';const n=document.createElement('span'),h=document.createElement('small');
       n.textContent=[c.name,c.model].filter(Boolean).join(' ')||'Camera or recorder';h.textContent=c.host+(c.added?' · added':'');b.append(n,h);
-      b.onclick=()=>{document.querySelectorAll('#found button').forEach(x=>x.classList.toggle('on',x===b));$('host').value=c.host;$('url').value='';$('user').focus()};$('found').append(b)}
+      b.onclick=()=>{document.querySelectorAll('#found button').forEach(x=>x.classList.toggle('on',x===b));$('host').value=c.host;$('url').value='';if(c.fix)say('If this is a Reolink: '+c.fix[0].toLowerCase()+c.fix.slice(1)+'. Then press "Find cameras" again.','warn');else say('');$('user').focus()};$('found').append(b)}
   }catch(e){$('found').textContent=e.message}$('find').disabled=false;$('find').textContent='Find cameras on this network'};
 $('cam0').onclick=()=>{$('url').value='0';$('host').value='';$('user').value=$('pass').value='';if(!$('name').value)$('name').value='webcam';$('f').requestSubmit()};
 const num=id=>{const v=$(id).value.trim().replace(',','.');if(!v)return null;if(isNaN(+v))throw Error('Field of view and position: numbers only');return +v};

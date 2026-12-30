@@ -167,6 +167,21 @@ def test_finds_a_video_port_when_onvif_is_off(monkeypatch):
     try: assert C.video_ports(nets=["127.0.0.77"]) == ["127.0.0.1"] and C.video_ports(nets=["8.8.8.8"]) == []       # only ever on a private network
     finally: s.close()
 
+def test_a_reolink_with_its_video_link_off_says_which_switch(monkeypatch):
+    """Many new Reolinks come with RTSP and ONVIF off: only their own port answers."""
+    from mainship import camera_cli
+    s = socket.create_server(("127.0.0.1", 0)); own = s.getsockname()[1]; q = socket.create_server(("127.0.0.1", 0)); shut = q.getsockname()[1]; q.close()
+    monkeypatch.setattr(C, "REOLINK_PORT", own); monkeypatch.setattr(C, "RTSP_PORTS", (shut,)); monkeypatch.setattr(C, "ONVIF_PORTS", ()); monkeypatch.setattr(C, "discover", lambda *a, **k: []); monkeypatch.setattr(C, "my_addresses", lambda: [])
+    try:
+        assert C.video_ports(nets=["127.0.0.77"], port=own) == ["127.0.0.1"] and C.video_ports(nets=["127.0.0.77"]) == []
+        with pytest.raises(C.CameraError) as e: camera_cli.connect("127.0.0.1")
+        assert "Server Settings" in str(e.value) and "RTSP" in str(e.value)
+        with pytest.raises(C.CameraError) as e: camera_cli.connect(f"127.0.0.1:{shut}", make="reolink")
+        assert "Server Settings" in str(e.value)
+    finally: s.close()
+    with pytest.raises(C.CameraError) as e: camera_cli.connect("127.0.0.1")
+    assert "Reolink" not in str(e.value) and "nothing answers" in str(e.value)
+
 def test_missing_webcam_says_so():
     with pytest.raises(C.CameraError, match="webcam"): camera_cli.connect(url="77")
 
