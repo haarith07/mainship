@@ -2,7 +2,7 @@
 # program itself is fetched here, at one fixed version). Checked by .github/workflows/home-assistant-app.yml before every version.
 FROM python:3.12-slim
 ARG BUILD_VERSION=0.1.1
-ARG REF=refs/tags/home-assistant-${BUILD_VERSION}
+ARG REF=c1dd8d2659ab53273aa89f6b2993961ff220d360
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-0 libgomp1 && rm -rf /var/lib/apt/lists/*
