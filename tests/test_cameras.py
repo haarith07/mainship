@@ -200,3 +200,19 @@ def test_a_frozen_camera_says_so_while_the_detector_is_busy():
         state = "no signal"
         def read(self, after=0, timeout=1.0): time.sleep(.02); return None
     threading.Thread(target=w._show, args=(Src(),), daemon=True).start(); time.sleep(.3); w.stop = True; assert w.status["state"] == "no signal"
+
+
+def test_one_old_picture_does_not_count_as_back():
+    """Real case: a frozen camera hands over one stored picture on every reconnect, and the console said "back" each time."""
+    import time, numpy as np
+    from mainship import cameras as C
+    class Cap:
+        def __init__(self, n): self.n = n
+        def isOpened(self): return True
+        def grab(self): self.n -= 1; time.sleep(.05); return self.n >= 0
+        def retrieve(self): return True, np.zeros((8, 8, 3), np.uint8)
+        def release(self): pass
+    turns = iter([Cap(3), Cap(1), Cap(10 ** 6)]); s = C.LiveSource("x", opener=lambda *a: next(turns)); s.start()
+    seen = []; t = time.monotonic()
+    while time.monotonic() - t < 7: seen.append((s.reconnects, s.state)); time.sleep(.02)
+    s.close(); assert (0, "live") in seen and (1, "live") not in seen and seen[-1] == (2, "live"), sorted(set(seen))

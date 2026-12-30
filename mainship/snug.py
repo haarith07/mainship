@@ -8,7 +8,7 @@ def snug(frame, box, near=None):
     Returns (x0, y0, x1, y1), or None when nothing stands out clearly enough (then draw the detector's box)."""
     b = _small(frame, box, near); d = tuple(float(v) for v in box[:4])
     if b is None or (b[2] - b[0]) * (b[3] - b[1]) > 0.3 * (d[2] - d[0]) * (d[3] - d[1]): return b
-    return _solid(frame, d) or (d if _full(frame, d, b) else b)         # only a part of the detector's box: a far drone in a loose box, or the leg of a close one?
+    return _solid(frame, d) or (d if _full(frame, d, b) else _dark(frame, d) or b)         # only a part of the detector's box: a far drone in a loose box, or the leg of a close one?
 
 def _full(frame, box, part):
     """Is the rest of the detector's box full of detail, while just outside it is calm all round? Then the box already fits a close
@@ -38,6 +38,22 @@ def _solid(frame, box):
     d = np.abs(g - float(np.median(rim))); top = float(np.percentile(d, 98)); wild = float(np.percentile(np.abs(rim - np.median(rim)), 95))
     if top < 40 or top < 2 * wild: return None                    # the surroundings vary as much as the "object": trees, a building
     q = cv2.morphologyEx((d > 0.6 * top).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, max(3, int(0.06 * w)) | 1), np.uint8))
+    n, _, st, _ = cv2.connectedComponentsWithStats(q, connectivity=8)
+    if n < 2: return None
+    bx, by, bw, bh, area = (int(v) for v in st[1 + int(np.argmax(st[1:, 4]))])
+    if bw < 0.55 * w or bh < 0.35 * h or area < 0.12 * w * h or min(bx, by) <= 0 or bx + bw >= a1 - a0 or by + bh >= b1 - b0: return None
+    return (a0 + bx - 2, b0 + by - 2, a0 + bx + bw + 2, b0 + by + bh + 2)
+
+def _dark(frame, box):
+    """A close drone against a patchy bright sky (sunset, sun behind it): the clouds vary too much for _solid, but the drone is darker
+    than all of them. Trees and roofs are not: the same dark things carry on outside the box."""
+    x0, y0, x1, y1 = box; w, h = x1 - x0, y1 - y0; m = max(6.0, 0.25 * max(w, h)); H, W = frame.shape[:2]
+    a0, b0, a1, b1 = max(int(x0 - m), 0), max(int(y0 - m), 0), min(int(x1 + m), W), min(int(y1 + m), H)
+    if min(a1 - a0, b1 - b0) < 16: return None
+    g = cv2.GaussianBlur(cv2.cvtColor(frame[b0:b1, a0:a1], cv2.COLOR_BGR2GRAY), (3, 3), 0); rim = np.concatenate([g[:3].ravel(), g[-3:].ravel(), g[:, :3].ravel(), g[:, -3:].ravel()])
+    low, body = float(np.percentile(rim, 2)), float(np.percentile(g, 3))
+    if low - body < 25: return None                               # something out there is about as dark
+    q = cv2.morphologyEx((g < low - 0.35 * (low - body)).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((max(3, int(0.03 * w)) | 1, max(3, int(0.06 * w)) | 1), np.uint8))
     n, _, st, _ = cv2.connectedComponentsWithStats(q, connectivity=8)
     if n < 2: return None
     bx, by, bw, bh, area = (int(v) for v in st[1 + int(np.argmax(st[1:, 4]))])

@@ -6,6 +6,8 @@
   instead of closing after 8 seconds. Big cameras (4K, 30 pictures a second) take less of the processor.
 - A camera that freezes or drops now shows "no signal" at once, also while a slow computer is busy with another camera. The box in the live picture is no longer drawn beside
   a drone that has moved on since the last look.
+- A close drone against a broken, bright sky is boxed whole. The box could shrink onto its light or lens.
+- A camera that keeps freezing no longer flips between "back" and "no signal": it counts as back after two seconds of new pictures.
 - The model loads as soon as mainship starts, so the first camera you add is watched sooner. While it loads, the console says so.
 - The start window prints one plain line when a camera loses its signal or comes back, instead of pages of decoder messages.
 - Tested against stand-in cameras with sound, portrait and twin-lens pictures, 4K H.265, a changing picture size and lost packets.

@@ -32,6 +32,15 @@ def test_part_of_a_close_drone_is_not_taken_for_the_drone():
         for x in (205, 418): cv2.rectangle(im, (x, 222), (x + 18, 280), D, -1)                  # motors and legs
         cv2.rectangle(im, (300, 258), (300 + gap, 260 + gap // 2), (200, 225, 245), -1); b = snug(im, (200, 220, 440, 284)); assert b and b[2] - b[0] > 200 and b[3] - b[1] > 45, b
 
+def test_dark_drone_against_a_broken_sunset_sky_is_boxed_whole():
+    """Real case: small bright clouds on a blue sky, a red light on the drone. The box shrank onto the light."""
+    for seed in range(4):
+        r = np.random.default_rng(seed); im = np.dstack([np.full((512, 640), v, np.uint8) for v in (170, 125, 85)])
+        for _ in range(260): cv2.ellipse(im, (int(r.integers(0, 640)), int(r.integers(0, 512))), (int(r.integers(8, 24)), int(r.integers(5, 10))), 0, 0, 360, (150, 190, 225), -1)
+        D = (38, 30, 26); cv2.ellipse(im, (320, 250), (46, 24), 0, 0, 360, D, -1); cv2.rectangle(im, (215, 236), (425, 247), D, -1)
+        for x in (215, 412): cv2.rectangle(im, (x, 230), (x + 13, 282), D, -1)
+        cv2.rectangle(im, (314, 258), (326, 263), (40, 40, 235), -1); b = snug(im, (200, 215, 440, 292)); assert b is None or b[2] - b[0] > 190, (seed, b)
+
 def test_far_drone_in_a_loose_box_with_trees_is_still_fitted():
     im = sky(); r = np.random.default_rng(5)
     for x in range(0, 640, 5): cv2.line(im, (x, 420), (x, 385 + int(r.integers(0, 25))), (int(r.integers(20, 90)),) * 3, 2)          # treeline, on past both sides of the box

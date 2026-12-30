@@ -121,16 +121,19 @@ class LiveSource(threading.Thread):
     instead of falling further and further behind. Reconnects with a growing pause (1 -> 15 s).
     Only pictures somebody will look at are unpacked (at most one every EVERY_S, or at once when a reader waits): with big cameras that is most of the work saved."""
     EVERY_S = 0.06
+    STEADY_S = 2.0                                             # a lost camera counts as back after this many seconds of new pictures, not after one old one
     def __init__(self, source, timeout_s=8.0, max_wait=15.0, opener=open_capture):
         super().__init__(daemon=True)
         self.source, self.timeout_s, self.max_wait, self.opener = source, timeout_s, max_wait, opener
         self._state, self.reconnects, self.frames = "starting", 0, 0
-        self._cond = threading.Condition(); self._latest = None; self._waiting = 0; self._halt = threading.Event()
+        self._cond = threading.Condition(); self._latest = None; self._waiting = 0; self._halt = threading.Event(); self._run = None
 
     @property
     def state(self):
         """'live' only while pictures really arrive: a camera can freeze with its connection still open."""
-        with self._cond: return "no signal" if self._state == "live" and time.monotonic() - self._latest[1] > FROZEN_S else self._state
+        with self._cond:
+            if self._state != "live": return self._state
+            return "no signal" if time.monotonic() - self._latest[1] > FROZEN_S or self._latest[1] - self._run < self.STEADY_S else "live"
 
     def run(self):
         wait = 1.0; was_live = False
@@ -147,6 +150,8 @@ class LiveSource(threading.Thread):
                     if was_live: self.reconnects += 1
                     was_live = True; wait = 1.0
                 with self._cond:
+                    if self._run is None: self._run = now - self.STEADY_S                      # the very first picture: live at once
+                    elif got == 1 or now - self._latest[1] > FROZEN_S: self._run = now         # it was away: wait and see
                     self._state = "live"; self._latest = (self.frames, now, frame); self._cond.notify_all()
             cap.release()
             with self._cond: self._state = "no signal"
