@@ -128,7 +128,7 @@ def create_app(engine):
     def logout():
         r = JSONResponse({"ok": True}); r.delete_cookie(COOKIE); return r
     @app.get("/api/me")
-    def me(request: Request): return dict(user_of(request) or {}, auth=auth is not None, local_only=local_only)
+    def me(request: Request): return dict(user_of(request) or {}, auth=auth is not None, local_only=local_only or bool(engine.cfg.get("home_assistant_app")))        # there, Home Assistant is the login
 
     # ---------- live state ----------
     @app.get("/api/state")

@@ -1,0 +1,28 @@
+# Builds the Home Assistant app, starts it the way Home Assistant does, and only then publishes it.
+name: home assistant app
+on:
+  push:
+    branches: [home-assistant-app]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      IMAGE: ghcr.io/haarith07/mainship-home-assistant
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "V=$(python3 -c "import yaml; print(yaml.safe_load(open('home_assistant/app/config.yaml'))['version'])")" >> "$GITHUB_ENV"
+      - run: docker build -f home_assistant/app/Dockerfile --build-arg BUILD_VERSION="$V" -t "$IMAGE:$V" .
+      - name: does it start, show its pages and find a drone?
+        run: |
+          docker run -d --name app -v "$PWD/.github/app_check.py:/check/app_check.py:ro" -v "$PWD/docs/demo.gif:/check/demo.gif:ro" "$IMAGE:$V"
+          docker exec app python /check/app_check.py || { docker logs app; exit 1; }
+          docker logs app; docker stats --no-stream app; docker image ls "$IMAGE"
+      - name: publish
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE:$V"

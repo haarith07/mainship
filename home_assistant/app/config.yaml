@@ -1,0 +1,21 @@
+name: mainship
+version: "0.1.1"
+slug: mainship
+description: Drone alerts from the cameras you already have. Runs on your computer.
+url: https://github.com/haarith07/mainship/blob/main/docs/HOME_ASSISTANT.md
+image: ghcr.io/haarith07/mainship-home-assistant
+arch: [amd64]
+stage: experimental
+startup: application
+boot: auto
+init: false
+ingress: true
+ingress_port: 8099
+ingress_stream: true
+panel_icon: mdi:quadcopter
+panel_title: mainship
+services: ["mqtt:want"]
+watchdog: tcp://[HOST]:[PORT:8099]
+backup_exclude: ["*/proof/*"]
+options: {}
+schema: {}

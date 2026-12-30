@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Home Assistant app:** add the repository, press Install, and mainship opens in the sidebar, behind Home Assistant's own login. With the Mosquitto broker app the drone
+  sensors appear by themselves. For Intel and AMD computers. See [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
 - **Install with one line** on Mac, Windows and Linux, without git or Python. Run it again to update; cameras and history stay.
 - **Frigate:** bring its cameras in with one press each, and see every drone on Frigate's timeline with its recording. See [docs/FRIGATE.md](docs/FRIGATE.md).
 - **Home Assistant:** a new page in the console connects mainship to Home Assistant over MQTT. A **Drone** sensor, one for each camera, and the last picture appear by
