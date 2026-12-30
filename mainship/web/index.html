@@ -222,7 +222,7 @@ function cards(){
   $('site').textContent=S.site.name;$('clock').textContent='T+'+Math.floor(S.t)+'s';
 }
 let ME={role:'viewer'};
-async function who(){try{ME=await (await fetch('/api/me')).json();if(ME.role==='admin')$('addcam').style.display=$('phone').style.display=$('homea').style.display='';else document.querySelector('#first a').hidden=true;$('who').innerHTML=ME.auth?`${ME.name} · ${ME.role}<button onclick="logout()">Sign out</button>`:(ME.local_only?'<span title="Only this computer can open this page, so there is no login">This computer only</span>':'<span style="color:var(--amber)">NO LOGIN · closed network only</span>')}catch(e){}}
+async function who(){try{ME=await (await fetch('/api/me')).json();if(ME.role==='admin')$('addcam').style.display=$('phone').style.display=$('homea').style.display='';else document.querySelector('#first a').hidden=true;$('who').innerHTML=ME.auth?`${ME.name} · ${ME.role}<button onclick="logout()">Sign out</button>`:(ME.in_home?'<span title="Only people signed in to Home Assistant can open this page">Signed in through Home Assistant</span>':ME.local_only?'<span title="Only this computer can open this page, so there is no login">This computer only</span>':'<span style="color:var(--amber)">NO LOGIN · closed network only</span>')}catch(e){}}
 async function logout(){await fetch('/api/logout',{method:'POST'});location.href='/login'}
 async function decide(id,d){const r=await fetch(`/api/alerts/${id}/decision`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision:d})});
   if(r.status===401)location.href='/login';log()}

@@ -94,7 +94,8 @@ cameras ─► detector ─► tracker ─► behaviour ─┘                  
 
 mainship appears in Home Assistant by itself, with a **Drone** sensor for each camera and the last picture. A drone can then turn on
 a light, message your phone or start a recording. It uses the cameras you already have, over MQTT, on your own network.
-Set it up in the console in about a minute: [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
+Home Assistant OS on an Intel or AMD computer can run mainship itself: add `https://github.com/haarith07/mainship` under **Apps → Repositories** and press Install.
+Or connect it from another computer in about a minute: [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
 
 ## Frigate
 

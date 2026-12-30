@@ -1,11 +1,28 @@
 # Drone alerts in Home Assistant
 
 mainship watches the cameras you already have and appears in Home Assistant as a device, with a **Drone** sensor you can build automations on.
-No radio receiver, no YAML and nothing to install in Home Assistant. It stays on your network.
+No radio receiver and no YAML. It stays on your network.
 
 It's early: it will miss some drones and give some false alerts. Don't rely on it for safety.
 
-## What you need
+There are two ways. Both give you the same sensors.
+
+## 1. Inside Home Assistant (Intel or AMD computers)
+
+For Home Assistant OS on a PC or mini PC with about 3 GB of memory to spare.
+
+[![Add the mainship repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fhaarith07%2Fmainship)
+
+1. Press the button, or open **Settings → Apps → App store → ⋮ → Repositories** and add `https://github.com/haarith07/mainship`.
+2. Choose **mainship**, press **Install** (about 1 GB, a few minutes), then **Start** and **Open web UI**.
+3. Press **Add your first camera**.
+
+With the *Mosquitto broker* app running, the sensors below appear by themselves. If you add it later, restart mainship. The console sits behind Home Assistant's
+own login; nothing else on the network can open it.
+
+## 2. On another computer
+
+For a Raspberry Pi, Home Assistant Green, a Mac, or a PC with an NVIDIA card.
 
 - mainship running on a computer on the same network, watching at least one camera: [mainship.co/get](https://mainship.co/get).
   A Raspberry Pi is too slow for the detector. Use a Mac, a Windows PC or a Linux computer.
@@ -13,7 +30,7 @@ It's early: it will miss some drones and give some false alerts. Don't rely on i
   install it, start it, and Home Assistant offers to add MQTT.
 - A username and password the broker accepts. With the Mosquitto app, any Home Assistant user works. Make a separate one for mainship.
 
-## Connect
+### Connect
 
 1. In the mainship console, open **Home Assistant**.
 2. Type the broker's address (often `homeassistant.local`), the port (`1883`), the username and the password. Press **Connect**.

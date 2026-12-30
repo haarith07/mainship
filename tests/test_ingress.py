@@ -23,7 +23,7 @@ def test_every_address_in_every_page_is_covered():
 def test_pages_get_the_path_and_data_does_not(app):
     c = TestClient(I.Ingress(app), client=("172.30.32.2", 1)); r = c.get("/", headers={**HA, "If-None-Match": '"x"'}); r2 = c.get("/", headers={**HA, "If-None-Match": r.headers.get("etag", "")})
     assert r.status_code == r2.status_code == 200 and f"fetch('{P}/api/me')" in r.text and "etag" not in r.headers and r.headers["cache-control"] == "no-store"
-    assert c.get("/api/me", headers=HA).json() == dict(name="local", role="admin", auth=False, local_only=True)
+    assert c.get("/api/me", headers=HA).json() == dict(name="local", role="admin", auth=False, local_only=False, in_home=True)
     for p in ("/cameras", "/history", "/home", "/frigate", "/phone"): assert P in c.get(p, headers=HA).text
     with c.websocket_connect("/ws", headers=HA) as w: assert isinstance(w.receive_json(), dict)
 
