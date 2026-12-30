@@ -19,7 +19,7 @@ jobs:
       - run: docker build -f home_assistant/app/Dockerfile --build-arg BUILD_VERSION="$V" -t "$IMAGE:$V" .
       - name: does it start, show its pages and find a drone?
         run: |
-          docker run -d --name app -v "$PWD/.github/app_check.py:/check/app_check.py:ro" -v "$PWD/docs/demo.gif:/check/demo.gif:ro" "$IMAGE:$V"
+          docker run -d --name app -v appdata:/data -v "$PWD/.github/app_check.py:/check/app_check.py:ro" -v "$PWD/docs/demo.gif:/check/demo.gif:ro" "$IMAGE:$V"
           docker exec app python /check/app_check.py || { docker logs app; exit 1; }
           docker logs app; docker stats --no-stream app; docker image ls "$IMAGE"
       - name: publish

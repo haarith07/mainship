@@ -77,7 +77,7 @@ def use_broker(folder, b):
 
 
 def site_file(folder, model):
-    p = os.path.join(folder, "site.yaml")
+    os.makedirs(folder, exist_ok=True); p = os.path.join(folder, "site.yaml")
     if not os.path.exists(p):
         with os.fdopen(os.open(p, os.O_WRONLY | os.O_CREAT, 0o600), "w", encoding="utf-8") as f: f.write(SITE % (os.path.join(folder, "mainship.db"), model))
     return p
