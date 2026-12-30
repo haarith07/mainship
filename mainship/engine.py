@@ -102,7 +102,7 @@ def make_detector(cfg):
         return YoloDetector(cfg["det"], cfg.get("cls"), cfg.get("imgsz", 640), cfg.get("conf", 0.15), cfg.get("tiled", True))
     return MotionDetector(**{k: v for k, v in cfg.items() if k in ("min_area", "max_area", "warmup", "thresh")})
 
-BEHIND_S = 3.0
+BEHIND_S = 3.0; STALE_S = 2.0
 
 class CameraWorker(threading.Thread):
     def __init__(self, cam, source, det_cfg, clock, loop=False, every=1, speed=1.0):
@@ -238,7 +238,7 @@ class CameraWorker(threading.Thread):
         """The console's live picture: drawn from the camera itself, so it stays smooth however slow the detector is."""
         n = 0
         while not self.stop:
-            got = src.read(after=n, timeout=1.0)
+            got = src.read(after=n, timeout=1.0); self.status["state"] = src.state       # here too: the detector's thread can be busy for many seconds on a slow computer
             if got is None: continue
             n = got[0]
             if self.ring is not None: self.ring.add(got[1], got[2])
@@ -246,23 +246,29 @@ class CameraWorker(threading.Thread):
             self._preview(got[2], snap)
             time.sleep(0.08 if time.monotonic() - self.watched < 3 else 0.5)
 
-    def _where(self, tid, d, frame):
+    def _where(self, tid, d, frame, seen=None):
         """The box to draw on this picture. It is newer than the last look, so find the object again: the box stays on it between looks."""
         if not self._snug or frame is self.last_frame or time.monotonic() - self.watched > 3: return d.shown()      # nobody is looking: don't search for it
         b = snug(frame, d.xyxy()); now = time.monotonic()
         if b: self._marks[tid] = (now, b); self._marks = {i: m for i, m in self._marks.items() if now - m[0] < 2}; return b
-        m = self._marks.get(tid); return m[1] if m and now - m[0] < 1 else d.shown()
+        m = self._marks.get(tid)
+        if m and now - m[0] < 1: return m[1]
+        return d.shown() if seen is None or now - seen < STALE_S else None                      # looked long ago and not found again: no box is better than a box beside it
 
     def _preview(self, frame, snap):
         # red = an open alert, amber = looks like a drone but not long enough yet, thin grey = still checking or ruled out
         k = 640 / frame.shape[1]; im = cv2.resize(frame, (640, int(frame.shape[0] * k)), interpolation=cv2.INTER_AREA)
-        for tid, (_, d, a, trail) in snap.items():
+        for tid, (seen, d, a, trail) in snap.items():
             red = tid in self.alerting; amber = not red and a["confirmed"]; p = a["pattern"].split(" (")[0]
             col = (82, 82, 224) if red else (58, 163, 232) if amber else (170, 170, 170); w = 2 if red or amber else 1
             text = f"DRONE {a['type'] if a['type'] not in ('unknown', 'drone', 'not_drone') else ''}".strip() if red else "possible drone" if amber else \
                    "bird" if p.startswith("flapping") else p[12:] if p.startswith("classifier: ") else "too dark" if a.get("dark") else "checking"
             if red and len(trail) > 1 and self.tracker.interval < 0.25: cv2.polylines(im, [(np.array(trail) * k).astype(np.int32)], False, col, 1, cv2.LINE_AA)
-            x0, y0, x1, y1 = (int(v * k) for v in self._where(tid, d, frame)); cv2.rectangle(im, (x0 - 4, y0 - 4), (x1 + 4, y1 + 4), col, w)
+            at = self._where(tid, d, frame, seen)
+            if at is None:
+                if red or amber: cv2.putText(im, text, (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 1, cv2.LINE_AA)
+                continue
+            x0, y0, x1, y1 = (int(v * k) for v in at); cv2.rectangle(im, (x0 - 4, y0 - 4), (x1 + 4, y1 + 4), col, w)
             cv2.putText(im, text, (max(2, x0 - 4), max(14, y0 - 9)), cv2.FONT_HERSHEY_SIMPLEX, 0.5 if w == 2 else 0.4, col, 1, cv2.LINE_AA)
         ok, buf = cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 70])
         if ok: self.jpeg = buf.tobytes()

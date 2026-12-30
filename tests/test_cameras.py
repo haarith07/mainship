@@ -190,3 +190,13 @@ def test_slow_computer_waits_longer_before_an_alert_is_lost(tmp_path):
     e.alerts.alerts[1] = dict(status="open", target=99, decision=None); T = types.SimpleNamespace(last_t=0.0)        # last seen 20 s ago
     e.alerts.patience = 36; e.alerts.update(20.0, {99: T}, {}); assert e.alerts.alerts[1]["status"] == "open"
     e.alerts.patience = 0; e.alerts.update(20.0, {99: T}, {}); assert e.alerts.alerts[1]["status"] == "lost"
+
+def test_a_frozen_camera_says_so_while_the_detector_is_busy():
+    """Slow computer: the detector's thread can sit in one look for many seconds. The camera's state must not wait for it."""
+    from mainship.engine import CameraWorker
+    from mainship.geometry import Camera
+    w = CameraWorker(Camera("a", (0, 0, 4), 0, 0, 60), "rtsp://x", {"kind": "motion"}, "wall"); w.status["state"] = "live"
+    class Src:
+        state = "no signal"
+        def read(self, after=0, timeout=1.0): time.sleep(.02); return None
+    threading.Thread(target=w._show, args=(Src(),), daemon=True).start(); time.sleep(.3); w.stop = True; assert w.status["state"] == "no signal"

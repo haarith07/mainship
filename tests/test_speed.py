@@ -18,6 +18,7 @@ def test_parts_adapt_to_the_computer():
     assert k.budget == 4
 
 class Src:
+    state = "live"
     def __init__(self): self.n = 0
     def read(self, after=0, timeout=1.0): time.sleep(0.03); self.n += 1; return self.n, time.monotonic(), np.full((360, 640, 3), 90, np.uint8)
 
