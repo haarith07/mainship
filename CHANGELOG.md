@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Slow computers:** the console now says when the computer can't look often enough at its cameras, and what to do about it. Alerts there also stay open between looks
+  instead of closing after 8 seconds. Big cameras (4K, 30 pictures a second) take less of the processor.
+- The model loads as soon as mainship starts, so the first camera you add is watched sooner. While it loads, the console says so.
+- The start window prints one plain line when a camera loses its signal or comes back, instead of pages of decoder messages.
+- Tested against stand-in cameras with sound, portrait and twin-lens pictures, 4K H.265, a changing picture size and lost packets.
 - **Home Assistant app:** add the repository, press Install, and mainship opens in the sidebar, behind Home Assistant's own login. With the Mosquitto broker app the drone
   sensors appear by themselves. For Intel and AMD computers. See [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
 - **Install with one line** on Mac, Windows and Linux, without git or Python. Run it again to update; cameras and history stay.

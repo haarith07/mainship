@@ -102,6 +102,8 @@ def make_detector(cfg):
         return YoloDetector(cfg["det"], cfg.get("cls"), cfg.get("imgsz", 640), cfg.get("conf", 0.15), cfg.get("tiled", True))
     return MotionDetector(**{k: v for k, v in cfg.items() if k in ("min_area", "max_area", "warmup", "thresh")})
 
+BEHIND_S = 3.0
+
 class CameraWorker(threading.Thread):
     def __init__(self, cam, source, det_cfg, clock, loop=False, every=1, speed=1.0):
         super().__init__(daemon=True)
@@ -109,7 +111,7 @@ class CameraWorker(threading.Thread):
         # frame; with clock: video, tracking runs on the video's own time. For demos and recordings, not live sites.
         self.cam, self.source, self.det_cfg, self.clock, self.loop, self.every = cam, source, det_cfg, clock, loop, every
         self.speed = float(speed)
-        self.tracker = Tracker(); self.lock = threading.Lock(); self.snapshot = {}; self.jpeg = None; self.last_frame = None; self.alerting = set(); self.watched = 0.0; self._own_picture = False
+        self.tracker = Tracker(); self.lock = threading.Lock(); self.snapshot = {}; self.jpeg = None; self.last_frame = None; self.alerting = set(); self.watched = 0.0; self._took = None; self._own_picture = False
         self.status = dict(state="starting", fps=0.0, dets=0); self.stop = False; self.t = 0.0; self.ring = None; self.light = light.Light(); self.looked = (0.0, None)      # ring: the last seconds, for an alert's clip; looked: the picture the last look was at
         self._snug = det_cfg.get("kind") == "rfdetr"; self._marks = {}
 
@@ -125,10 +127,14 @@ class CameraWorker(threading.Thread):
 
     def _run_live(self, det):
         """Newest frame only; a lost camera is retried for as long as mainship runs."""
-        src = LiveSource(self.source); src.start(); n = 0
+        src = LiveSource(self.source); src.start(); n = 0; said = None
         look = self._looker(det); self._own_picture = True; threading.Thread(target=self._show, args=(src,), daemon=True).start()
         while not self.stop:
             got = src.read(after=n, timeout=1.0)
+            if src.state != said and src.state != "starting":             # one plain line when a camera goes or comes back
+                if src.state != "live": print(f"{time.strftime('%H:%M:%S')} camera {self.cam.id}: no signal, trying again until it is back", flush=True)
+                elif said is not None: print(f"{time.strftime('%H:%M:%S')} camera {self.cam.id}: back", flush=True)
+                said = src.state
             self.status.update(state=src.state, reconnects=src.reconnects)
             if got is None:
                 self.t = time.monotonic()                      # keep the clock moving so old tracks expire
@@ -136,7 +142,7 @@ class CameraWorker(threading.Thread):
                 with self.lock: self.snapshot = {}
                 continue
             if n: self.status["skipped"] = self.status.get("skipped", 0) + got[0] - n - 1
-            n, t, frame = got; self.t = t                      # t = when the frame arrived, not when we got round to it
+            began = time.monotonic(); n, t, frame = got; self.t = t                      # t = when the frame arrived, not when we got round to it
             if look is None: self._process(det(frame), frame, t)
             else:
                 look.watch(frame); near = self._followed(t)
@@ -151,8 +157,14 @@ class CameraWorker(threading.Thread):
                     parts = look.pick(t, self._followed(t)); looked.append(len(parts)); return frame, parts
                 dets = det(frame, weight=3.0 if near else 1.0 if look.moving else 0.2, latest=latest); self.t = t; look.took(det.took, looked[0])
                 self._process(dets, frame, t)
-            self.status["delay_s"] = round(time.monotonic() - t, 2)
+            self.status["delay_s"] = round(time.monotonic() - t, 2); self._pace(time.monotonic() - began)
         src.close()
+
+    def _pace(self, took):
+        """How long this camera has to wait for a look when it wants one (waiting for its turn, then the look). Past BEHIND_S a drone can cross
+        the picture between two looks, and the console has to say so."""
+        self._took = took if self._took is None else 0.7 * self._took + 0.3 * took
+        self.status["look_s"] = round(self._took, 1); self.status["behind"] = self._took > BEHIND_S
 
     def _looker(self, det):
         """`look:` in the detector settings: all | smart | auto (smart unless there is a GPU). `look_tiles`: parts per look."""
@@ -236,7 +248,7 @@ class CameraWorker(threading.Thread):
 
     def _where(self, tid, d, frame):
         """The box to draw on this picture. It is newer than the last look, so find the object again: the box stays on it between looks."""
-        if not self._snug or frame is self.last_frame: return d.shown()
+        if not self._snug or frame is self.last_frame or time.monotonic() - self.watched > 3: return d.shown()      # nobody is looking: don't search for it
         b = snug(frame, d.xyxy()); now = time.monotonic()
         if b: self._marks[tid] = (now, b); self._marks = {i: m for i, m in self._marks.items() if now - m[0] < 2}; return b
         m = self._marks.get(tid); return m[1] if m and now - m[0] < 1 else d.shown()
@@ -308,7 +320,15 @@ class Engine:
 
     def start(self):
         for w in self.workers: w.start()
+        threading.Thread(target=self._warm, daemon=True).start()
         threading.Thread(target=self._loop, daemon=True).start(); self.cloud.start(); self.home.start(); self.frigate.start(); return self
+
+    def _warm(self):
+        """Loads the shared model now, so the first camera somebody adds is watched at once instead of after a minute of nothing."""
+        d = self.cfg.get("detector") or {}
+        if d.get("kind") != "rfdetr": return
+        try: make_detector(d)
+        except Exception: pass                                  # the camera's own thread says what is wrong, on screen
 
     def _loop(self):
         counted = time.monotonic()
@@ -328,7 +348,7 @@ class Engine:
             self._t = t
             self.fuser.update(t, cam_tracks); self.analyses = analyses
             self.air, self.rids = feeds.annotate(self.fuser.targets, t, self.fuser.cams, self.flights, self.rid)
-            self.alerts.update(t, self.fuser.targets, analyses); self._prove(t)
+            self.alerts.patience = self._patience(); self.alerts.update(t, self.fuser.targets, analyses); self._prove(t)
             for T in self.fuser.targets.values():
                 if T.hist and T.hist[-1][0] == t: self.store.point(T.id, t, T.hist[-1][1])
             hot = {k for T in self.fuser.targets.values() if self.alerts.alerts.get(self.alerts.by_target.get(T.id), {}).get("status") == "open" for k in T.current}
@@ -336,6 +356,10 @@ class Engine:
             st = self._state(t, cam_tracks); st["outputs"] = self.outputs.status(); st["phone"] = self.proof.phone.status(); st["proof"] = self.proof.on
             with self.lock: self.state = st
             self.outputs.publish(st)
+
+    def _patience(self):
+        """Slow computer: seconds without a look are not seconds without the drone. Three missed looks before it counts as gone, a minute at most."""
+        return min(60.0, 3 * max((w.status.get("look_s") or 0.0 for w in self.workers if w.status.get("state") == "live"), default=0.0))
 
     def _prove(self, t):
         """Every alert that has just opened gets its picture and clip, from the camera that sees it biggest."""
@@ -354,7 +378,7 @@ class Engine:
     def _state(self, t, cam_tracks):
         targets = []
         for T in self.fuser.targets.values():
-            if not hasattr(T, "verdict") or t - T.last_t > 6: continue
+            if not hasattr(T, "verdict") or t - T.last_t > max(6, self._patience()): continue
             v = T.verdict; item = dict(id=T.id, verdict=v, live=t - T.last_t < 0.5, cameras=sorted({k[0] for k in T.current}),
                                        label=prior(v["type"])["label"])
             if not T.bearing_only and T.hist:

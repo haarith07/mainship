@@ -169,3 +169,24 @@ def test_finds_a_video_port_when_onvif_is_off(monkeypatch):
 
 def test_missing_webcam_says_so():
     with pytest.raises(C.CameraError, match="webcam"): camera_cli.connect(url="77")
+
+def test_console_says_when_the_computer_cannot_keep_up():
+    from mainship.engine import CameraWorker
+    from mainship.geometry import Camera
+    w = CameraWorker(Camera("a", (0, 0, 4), 0, 0, 60), "rtsp://x", {"kind": "motion"}, "wall")
+    for _ in range(5): w._pace(0.8)
+    assert w.status["behind"] is False
+    for _ in range(12): w._pace(9.0)
+    assert w.status["behind"] is True and w.status["look_s"] > 8
+    assert "c.behind" in open(os.path.join(os.path.dirname(C.__file__), "web", "index.html"), encoding="utf-8").read()
+
+def test_slow_computer_waits_longer_before_an_alert_is_lost(tmp_path):
+    from mainship.engine import Engine
+    p = tmp_path / "s.yaml"; p.write_text(f"site: {{name: s, lat: 0.0, lon: 0.0, alt: 0}}\nauth: false\ndb: {tmp_path / 'a.db'}\ndetector: {{kind: motion}}\ncameras:\n  - {{id: a, source: 'rtsp://127.0.0.1:9/a', pos: [0, 0, 4], azimuth: 0, elevation: 10, hfov: 80}}\n")
+    e = Engine(str(p)); w = e.workers[0]; assert e._patience() == 0
+    w.status.update(state="live", look_s=12.0); assert e._patience() == 36
+    w.status.update(look_s=90.0); assert e._patience() == 60
+    w.status.update(state="no signal"); assert e._patience() == 0
+    e.alerts.alerts[1] = dict(status="open", target=99, decision=None); T = types.SimpleNamespace(last_t=0.0)        # last seen 20 s ago
+    e.alerts.patience = 36; e.alerts.update(20.0, {99: T}, {}); assert e.alerts.alerts[1]["status"] == "open"
+    e.alerts.patience = 0; e.alerts.update(20.0, {99: T}, {}); assert e.alerts.alerts[1]["status"] == "lost"

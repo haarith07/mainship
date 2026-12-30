@@ -53,7 +53,7 @@ BIRD_MEMORY_S = 5.0          # an object placed by several cameras and settled o
 
 
 class AlertManager:
-    def __init__(self, store): self.store = store; self.by_target = {}; self.alerts = {}
+    def __init__(self, store): self.store = store; self.by_target = {}; self.alerts = {}; self.patience = 0.0      # patience: set by the engine on a slow computer
     def update(self, t, targets, analyses):
         """targets: Fuser.targets; analyses: {(cam, track): analysis dict}."""
         for T in targets.values():
@@ -132,7 +132,7 @@ class AlertManager:
                     self.store.event(t, "alert_relinked", aid, from_target=old, to_target=N.id, reason="earlier piece ended")
                     if a["status"] == "lost": a["status"] = "open"; self.store.q("UPDATE alerts SET status='open', closed_at=NULL WHERE id=?", (aid,))
                     continue
-            if a["status"] == "open" and (T is None or t - T.last_t > LOST_AFTER_S):
+            if a["status"] == "open" and (T is None or t - T.last_t > max(LOST_AFTER_S, self.patience)):
                 a["status"] = "lost"; self.store.q("UPDATE alerts SET status='lost', closed_at=? WHERE id=?", (now(), aid))
                 self.store.event(t, "alert_lost", aid)
     def _merge_by_serial(self, aid, T, t, targets):

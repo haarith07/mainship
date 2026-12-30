@@ -118,12 +118,14 @@ def _open(source, timeout_s=8.0):
 
 class LiveSource(threading.Thread):
     """Reads a live stream as fast as it arrives and keeps the newest frame, so a slow detector skips frames
-    instead of falling further and further behind. Reconnects with a growing pause (1 -> 15 s)."""
+    instead of falling further and further behind. Reconnects with a growing pause (1 -> 15 s).
+    Only pictures somebody will look at are unpacked (at most one every EVERY_S, or at once when a reader waits): with big cameras that is most of the work saved."""
+    EVERY_S = 0.06
     def __init__(self, source, timeout_s=8.0, max_wait=15.0, opener=open_capture):
         super().__init__(daemon=True)
         self.source, self.timeout_s, self.max_wait, self.opener = source, timeout_s, max_wait, opener
         self._state, self.reconnects, self.frames = "starting", 0, 0
-        self._cond = threading.Condition(); self._latest = None; self._halt = threading.Event()
+        self._cond = threading.Condition(); self._latest = None; self._waiting = 0; self._halt = threading.Event()
 
     @property
     def state(self):
@@ -135,14 +137,17 @@ class LiveSource(threading.Thread):
         while not self._halt.is_set():
             cap = self.opener(self.source, self.timeout_s); got = 0
             while cap.isOpened() and not self._halt.is_set():
-                ok, frame = cap.read()
+                if not cap.grab(): break
+                now = time.monotonic()
+                if got and not self._waiting and now - self._latest[1] < self.EVERY_S: continue
+                ok, frame = cap.retrieve()
                 if not ok or frame is None: break
                 got += 1; self.frames += 1
                 if got == 1:
                     if was_live: self.reconnects += 1
                     was_live = True; wait = 1.0
                 with self._cond:
-                    self._state = "live"; self._latest = (self.frames, time.monotonic(), frame); self._cond.notify_all()
+                    self._state = "live"; self._latest = (self.frames, now, frame); self._cond.notify_all()
             cap.release()
             with self._cond: self._state = "no signal"
             if self._halt.wait(wait): break
@@ -151,7 +156,9 @@ class LiveSource(threading.Thread):
     def read(self, after=0, timeout=1.0):
         """(number, time it arrived, frame) newer than frame number `after`, or None if nothing new came in time."""
         with self._cond:
-            self._cond.wait_for(lambda: self._halt.is_set() or (self._latest is not None and self._latest[0] > after), timeout)
+            self._waiting += 1
+            try: self._cond.wait_for(lambda: self._halt.is_set() or (self._latest is not None and self._latest[0] > after), timeout)
+            finally: self._waiting -= 1
             return self._latest if self._latest is not None and self._latest[0] > after else None
 
     def close(self):

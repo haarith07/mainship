@@ -52,7 +52,7 @@ def test_box_follows_between_looks_and_alert_rules_keep_the_detectors_box():
     cam = Camera("a", (0, 0, 4), 0, 10, 80, 640, 512); w = CameraWorker(cam, "x", dict(kind="rfdetr", det="none"), "wall"); w._n = 0; w._tp = w._last_prev = 0
     im = sky(); cv2.rectangle(im, (300, 200), (322, 210), (30, 30, 30), -1); d = Detection(315, 200, 270, 280, 0.9); w._process([d], im, 1.0)
     assert (d.w, d.h) == (270, 280) and d.shown()[2] - d.shown()[0] < 45
-    im2 = sky(); cv2.rectangle(im2, (340, 230), (362, 240), (30, 30, 30), -1); b = w._where(1, d, im2); assert abs((b[0] + b[2]) / 2 - 351) < 4
+    w.watched = __import__('time').monotonic(); im2 = sky(); cv2.rectangle(im2, (340, 230), (362, 240), (30, 30, 30), -1); b = w._where(1, d, im2); assert abs((b[0] + b[2]) / 2 - 351) < 4
     assert w._where(1, d, sky()) == b                                    # lost for a moment: stay put, don't jump back to the big box
 
 SITE = """# my notes stay

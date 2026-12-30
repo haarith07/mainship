@@ -1,6 +1,6 @@
 """Real RTSP (H.264 over RTP) against our own stand-in camera: login, both transports, dropouts, freezes, clear reasons."""
 import shutil, time, types
-import pytest, yaml
+import numpy as np, pytest, yaml
 from mainship import cameras as C, camera_cli as L
 from fake_rtsp import RtspCam, h264
 from test_cameras import wait
@@ -112,3 +112,29 @@ def test_pasted_address_with_an_awkward_password(frames):
     pw = "p@ss/w#1?&%:x"; c = RtspCam(frames, user="admin", password=pw)
     try: assert L.connect(url=c.url.replace("://", f"://admin:{pw}@"))[1] == 640
     finally: c.close()
+
+def _watch(cam, secs, **kw):
+    s = C.LiveSource(cam.url, **kw); s.start(); n = 0; shapes = set(); t = time.time()
+    while time.time() - t < secs:
+        g = s.read(after=n, timeout=1.0)
+        if g: n = g[0]; shapes.add(g[2].shape[:2])
+    st = s.state; s.close(); cam.close(); return n, shapes, st, s.reconnects
+
+def test_a_camera_with_sound(frames):
+    n, shapes, st, re = _watch(RtspCam(frames, audio=True), 5); assert n > 20 and st == "live" and re == 0
+
+def test_picture_size_changes_and_lost_packets(frames):
+    small = h264(None, seconds=1, size="320x180"); n, shapes, st, re = _watch(RtspCam(frames + small, lose=.01), 8); assert n > 20 and st == "live"
+
+def test_only_pictures_somebody_wants_are_unpacked():
+    """A 30-a-second camera nobody is waiting for costs little, and a reader still gets a fresh picture at once."""
+    class Cap:
+        got = 0; i = 0
+        def isOpened(self): return True
+        def grab(self): time.sleep(1 / 60); self.i += 1; return True
+        def retrieve(self): Cap.got += 1; return True, np.zeros((4, 4, 3), np.uint8)
+        def release(self): pass
+    s = C.LiveSource("x", opener=lambda *a: Cap()); s.start(); time.sleep(1.5); idle = Cap.got; assert 8 < idle < 40
+    n = 0; t = time.monotonic()
+    for _ in range(20): n, at, _f = s.read(after=n, timeout=1.0); assert time.monotonic() - at < 0.1
+    assert time.monotonic() - t < 1.5; s.close()

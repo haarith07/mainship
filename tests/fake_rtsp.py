@@ -15,8 +15,8 @@ def h264(path_or_src, seconds=4, fps=15, size="640x360", gop=15, hevc=False):
     return frames
 
 class RtspCam:
-    def __init__(self, frames, fps=15, user=None, password=None, tcp=True, path="/live", hevc=False, offer=('Digest realm="cam", nonce="n0nce"',)):
-        me = self; self.offer = "".join(f"WWW-Authenticate: {o}\r\n" for o in offer); self.hevc = hevc; self.frames, self.fps, self.user, self.password, self.tcp, self.path, self.on = frames, fps, user, password, tcp, path, True
+    def __init__(self, frames, fps=15, user=None, password=None, tcp=True, path="/live", hevc=False, offer=('Digest realm="cam", nonce="n0nce"',), audio=False, lose=0.0):
+        me = self; self.audio, self.lose = audio, lose; self.offer = "".join(f"WWW-Authenticate: {o}\r\n" for o in offer); self.hevc = hevc; self.frames, self.fps, self.user, self.password, self.tcp, self.path, self.on = frames, fps, user, password, tcp, path, True
         self.logins_refused = 0; self.plays = 0; self.socks = set()
         class H(socketserver.StreamRequestHandler):
             def handle(h): me.socks.add(h.connection); me._serve(h)
@@ -58,9 +58,12 @@ class RtspCam:
                 if not self._ok(req, head): self.logins_refused += 1; reply("401 Unauthorized", self.offer); continue
                 if m == "DESCRIBE":
                     if not req[1].split("127.0.0.1", 1)[-1].partition("/")[2] == self.path.lstrip("/"): reply("404 Not Found"); continue
-                    reply(extra="Content-Type: application/sdp\r\n", body="v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=cam\r\nt=0 0\r\nm=video 0 RTP/AVP 96\r\nc=IN IP4 0.0.0.0\r\n" + ("a=rtpmap:96 H265/90000\r\n" if self.hevc else "a=rtpmap:96 H264/90000\r\na=fmtp:96 packetization-mode=1\r\n") + "a=control:track1\r\n")
+                    reply(extra="Content-Type: application/sdp\r\n", body="v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=cam\r\nt=0 0\r\nm=video 0 RTP/AVP 96\r\nc=IN IP4 0.0.0.0\r\n" + ("a=rtpmap:96 H265/90000\r\n" if self.hevc else "a=rtpmap:96 H264/90000\r\na=fmtp:96 packetization-mode=1\r\n") + "a=control:track1\r\n" + ("m=audio 0 RTP/AVP 8\r\nc=IN IP4 0.0.0.0\r\na=rtpmap:8 PCMA/8000\r\na=control:track2\r\n" if self.audio else ""))
                 elif m == "SETUP":
                     t = head.get("transport", "")
+                    if req[1].endswith("track2"):                                # the sound: accepted, sent as silence
+                        if "TCP" not in t: reply("461 Unsupported Transport"); continue
+                        threading.Thread(target=self._sound, args=(h.wfile, lock), daemon=True).start(); reply(extra="Transport: RTP/AVP/TCP;unicast;interleaved=2-3\r\nSession: 1\r\n"); continue
                     if "TCP" in t:
                         if not self.tcp: reply("461 Unsupported Transport"); continue
                         def send(p, w=h.wfile): 
@@ -76,10 +79,21 @@ class RtspCam:
                 else: reply(extra="Session: 1\r\n")
         except (OSError, ValueError): pass
         finally: self.socks.discard(h.connection)
+    def _sound(self, w, lock):
+        n = 0
+        try:
+            time.sleep(.3)
+            while self.on is not False:
+                p = struct.pack(">BBHII", 0x80, 8, n & 0xffff, n * 160, 9) + b"\xd5" * 160; n += 1
+                with lock: w.write(b"$\2" + struct.pack(">H", len(p)) + p)
+                time.sleep(.02)
+        except (OSError, ValueError): pass
     def _stream(self, send):
         seq = random.randrange(1000); t0 = time.monotonic(); i = 0
         def pk(pay, ts, last):
-            nonlocal seq; seq = (seq + 1) & 0xffff; send(struct.pack(">BBHII", 0x80, 96 | (128 if last else 0), seq, ts & 0xffffffff, 7) + pay)
+            nonlocal seq; seq = (seq + 1) & 0xffff
+            if self.lose and random.random() < self.lose: return
+            send(struct.pack(">BBHII", 0x80, 96 | (128 if last else 0), seq, ts & 0xffffffff, 7) + pay)
         try:
             while self.on is not False:
                 if self.on is None: time.sleep(.05); continue
