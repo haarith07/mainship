@@ -80,12 +80,17 @@ def create_app(engine):
         got = req_or_ws.headers.get("x-mainship-key") or req_or_ws.query_params.get("key")
         return bool(want and got and hmac.compare_digest(str(want), str(got)))
 
+    def rid_key(request):
+        """A receiver's key. Without one in the site file nothing gets in this way: an absent header must never match an absent key."""
+        want, got = (engine.cfg.get("remote_id") or {}).get("key"), request.headers.get("x-mainship-key")
+        return bool(want and got and hmac.compare_digest(str(want).encode(), str(got).encode()))
+
     @app.middleware("http")
     async def gate(request: Request, call_next):
         p = request.url.path
         if local_only and not local(request): return JSONResponse({"detail": "this console only answers its own computer"}, status_code=403)
         if auth is not None and p not in OPEN and not user_of(request):
-            if p.startswith("/api/remoteid") and request.headers.get("x-mainship-key") == engine.cfg.get("remote_id", {}).get("key"):
+            if p.startswith("/api/remoteid") and rid_key(request):
                 return await call_next(request)          # receiver bridges post with a shared key instead of a login
             if p == "/api/detections" and key_ok(request): return await call_next(request)
             if p.startswith("/api/"): return JSONResponse({"detail": "login required"}, status_code=401)

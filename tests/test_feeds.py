@@ -60,3 +60,12 @@ def test_auth(tmp_path):
     a = Auth(str(u), str(tmp_path / "secret"))
     tok = a.login("alice", "s3cret!"); assert a.verify(tok) == dict(name="alice", role="operator")
     assert a.login("alice", "wrong") is None and a.verify(tok[:-2] + ("00" if tok[-2:] != "00" else "11")) is None
+
+def test_an_id_from_the_air_can_not_carry_code_or_nonsense():
+    """Anyone nearby can broadcast any text as a drone's ID, and it is shown in the console."""
+    rid = feeds.RemoteID(dict(kind="http"), SITE, lambda: 0); lat, lon, _ = rec_at(100, 100, 0)
+    assert rid.ingest(dict(id="<img src=x onerror=alert(1)>", lat=lat, lon=lon), t=0) and rid.current(0)[0]["id"] == "imgsrcxonerroralert1"
+    for bad in (dict(lat="nan"), dict(lat="x"), dict(lat=91), dict(lon=float("inf")), dict(id="<>"), dict(alt="inf"), dict(speed=[1])): assert not rid.ingest(dict(dict(id="A1", lat=lat, lon=lon), **bad), t=0), bad
+    assert rid.ingest(dict(id="B1", lat=lat, lon=lon, operator_lat=0, operator_lon=0), t=0) and "operator" not in next(r for r in rid.current(0) if r["id"] == "B1")      # no pilot position is not "the pilot is at 0, 0"
+    for i in range(700): rid.ingest(dict(id=f"F{i}", lat=lat, lon=lon), t=1 + i * .001)
+    assert len(rid.store.items) == 500

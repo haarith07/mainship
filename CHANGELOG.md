@@ -9,6 +9,7 @@
 - A close drone against a broken, bright sky is boxed whole. The box could shrink onto its light or lens.
 - A camera that keeps freezing no longer flips between "back" and "no signal": it counts as back after two seconds of new pictures.
 - **Reolink:** many come with their video link switched off. mainship now notices, and says which switch to press in the Reolink app.
+- Remote ID: an ID or callsign heard over the radio is cleaned before it is shown or logged, impossible positions are ignored, and a receiver is only let in when the site file has a key.
 - The model loads as soon as mainship starts, so the first camera you add is watched sooner. While it loads, the console says so.
 - The start window prints one plain line when a camera loses its signal or comes back, instead of pages of decoder messages.
 - Tested against stand-in cameras with sound, portrait and twin-lens pictures, 4K H.265, a changing picture size and lost packets.

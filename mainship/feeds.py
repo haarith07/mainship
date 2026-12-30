@@ -7,16 +7,22 @@ Remote ID:            legal drones broadcast serial + position + where the pilot
 
 Sources: a local receiver (dump1090/readsb `aircraft.json`; any Remote ID bridge POSTing JSON), OpenSky over the
 internet, or a replay file (demo/tests). All positions are converted to site metres via mainship.geo.Site."""
-import json, math, threading, time, urllib.request
+import json, math, re, threading, time, urllib.request
 import numpy as np
 
 FT, KT = 0.3048, 0.514444
 
 # ---------------- generic store: latest record per id, with timestamps ----------------
+def plain(text, most=40):
+    """An ID or callsign comes in over the radio from a stranger: letters, numbers and . _ : - only, never anything a web page could run."""
+    return re.sub(r"[^A-Za-z0-9._:-]", "", str(text))[:most]
+
 class Store:
     def __init__(self, max_age): self.max_age = max_age; self.items = {}; self.lock = threading.Lock(); self.last_msg = None
     def put(self, rec):
-        with self.lock: self.items[rec["id"]] = rec; self.last_msg = rec["t"]
+        with self.lock:
+            if rec["id"] not in self.items and len(self.items) >= 500: self.items.pop(min(self.items, key=lambda k: self.items[k]["t"]))      # a flood of made-up IDs must not fill the memory
+            self.items[rec["id"]] = rec; self.last_msg = rec["t"]
     def current(self, t):
         with self.lock: return [r for r in self.items.values() if 0 <= t - r["t"] <= self.max_age or (r["t"] > t and r["t"] - t < 1)]
     def alive(self, t, within=30.0):
@@ -65,7 +71,7 @@ class FlightData:
 
     def _rec(self, t, hexid, flight, lat, lon, alt_m, gs_ms, track):
         x, y, z = self.site.to_xyz(lat, lon, alt_m); tr = math.radians(track or 0); gs = gs_ms or 0
-        return dict(id=hexid, callsign=(flight or "").strip() or hexid.upper(), t=t, x=x, y=y, z=z, vx=gs * math.sin(tr), vy=gs * math.cos(tr), source=self.kind)
+        return dict(id=hexid, callsign=plain(flight or "") or plain(hexid).upper(), t=t, x=x, y=y, z=z, vx=gs * math.sin(tr), vy=gs * math.cos(tr), source=self.kind)
 
     def _fetch(self, url):
         if url.startswith(("http://", "https://")):
@@ -122,14 +128,17 @@ class RemoteID:
 
     def ingest(self, m, t=None):
         lat, lon, rid = _get(m, "lat"), _get(m, "lon"), _get(m, "id")
-        if rid is None or lat is None or lon is None: return False
+        try: rid, lat, lon, high, sp, dr = plain(rid or ""), float(lat), float(lon), float(_get(m, "alt") or self.site.alt), float(_get(m, "speed") or 0), math.radians(float(_get(m, "dir") or 0))
+        except (TypeError, ValueError): return False
+        if not rid or not all(map(math.isfinite, (lat, lon, high, sp, dr))) or abs(lat) > 90 or abs(lon) > 180: return False
         t = self.clock() if t is None else t
-        x, y, z = self.site.to_xyz(float(lat), float(lon), float(_get(m, "alt") or self.site.alt))
-        sp, dr = float(_get(m, "speed") or 0), math.radians(float(_get(m, "dir") or 0))
-        rec = dict(id=str(rid), t=t, x=x, y=y, z=z, vx=sp * math.sin(dr), vy=sp * math.cos(dr), ua_type=_get(m, "ua_type"))
+        x, y, z = self.site.to_xyz(lat, lon, high)
+        rec = dict(id=str(rid), t=t, x=x, y=y, z=z, vx=sp * math.sin(dr), vy=sp * math.cos(dr), ua_type=plain(_get(m, "ua_type") or "") or None)
         ol, oo = _get(m, "op_lat"), _get(m, "op_lon")
-        if ol is not None and oo is not None:
-            ox, oy, _ = self.site.to_xyz(float(ol), float(oo)); rec["operator"] = [round(ox), round(oy)]
+        try: ol, oo = float(ol), float(oo)
+        except (TypeError, ValueError): ol = oo = 0.0
+        if (ol or oo) and math.isfinite(ol) and math.isfinite(oo) and abs(ol) <= 90 and abs(oo) <= 180:      # 0, 0 = the drone doesn't know where its pilot is
+            ox, oy, _ = self.site.to_xyz(ol, oo); rec["operator"] = [round(ox), round(oy)]
         self.store.put(rec); return True
 
     def _udp(self, port):

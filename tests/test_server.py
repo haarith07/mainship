@@ -76,3 +76,7 @@ def test_rid_bridge_parse():
     from tools.rid_bridge import parse
     assert parse('[{"id": 1, "lat": 1, "lon": 2}, {"id": 2, "pos": {"lat": 3, "lon": 4}}]')[1] == {"id": 2, "lat": 3, "lon": 4}
     assert parse("") == [] and parse("hello") == [] and parse('{"a":') == []
+
+def test_no_receiver_key_in_the_site_file_lets_nobody_in(client):
+    c, e = client[0], client[1]; e.cfg["remote_id"] = dict(kind="http"); c.cookies.clear()
+    assert c.post("/api/remoteid", json=dict(id="A", lat=42.06, lon=24.9)).status_code == 401
