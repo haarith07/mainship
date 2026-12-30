@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+- Reolink with its video link switched off: mainship says which switch to press.
+
 ## 0.1.3
 
 - A frozen or dropped camera shows "no signal" at once, and no longer flips back and forth.

@@ -1,8 +1,8 @@
 # mainship as a Home Assistant app. Home Assistant builds this on your computer when you press Install (this folder is all it gets, so the
 # program itself is fetched here, at one fixed version). Checked by .github/workflows/home-assistant-app.yml before every version.
 FROM python:3.12-slim
-ARG BUILD_VERSION=0.1.3
-ARG REF=0c1ecedbbec04c67a0da7bbf4b70f491019c10f0
+ARG BUILD_VERSION=0.1.4
+ARG REF=5b109fac4e9ec3c90eeed08f49b2addc4c14d3c1
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-0 libgomp1 && rm -rf /var/lib/apt/lists/*
