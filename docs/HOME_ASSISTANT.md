@@ -14,7 +14,7 @@ For Home Assistant OS on a PC or mini PC with about 3 GB of memory to spare.
 [![Add the mainship repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fhaarith07%2Fmainship)
 
 1. Press the button, or open **Settings → Apps → App store → ⋮ → Repositories** and add `https://github.com/haarith07/mainship`.
-2. Choose **mainship**, press **Install** (about 1 GB, a few minutes), then **Start** and **Open web UI**.
+2. Choose **mainship**, press **Install** (Home Assistant downloads about 1 GB and puts it together, 5 to 10 minutes), then **Start** and **Open web UI**.
 3. Press **Add your first camera**.
 
 With the *Mosquitto broker* app running, the sensors below appear by themselves. If you add it later, restart mainship. The console sits behind Home Assistant's

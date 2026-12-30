@@ -55,6 +55,6 @@ def test_without_a_broker_or_with_your_own(tmp_path):
 def test_the_apps_files_agree():
     import yaml; from mainship import __version__
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); c = yaml.safe_load(open(os.path.join(root, "home_assistant", "app", "config.yaml"), encoding="utf-8")); d = open(os.path.join(root, "home_assistant", "app", "Dockerfile"), encoding="utf-8").read()
-    assert c["ingress"] and c["ingress_port"] == I.PORT and c["services"] == ["mqtt:want"] and c["arch"] == ["amd64"] and c["image"] == "ghcr.io/haarith07/mainship-home-assistant"
-    assert "ports" not in c and not c.get("host_network") and str(c["version"]) in open(os.path.join(root, "home_assistant", "app", "CHANGELOG.md"), encoding="utf-8").read() and "mainship.ingress" in d
+    assert c["ingress"] and c["ingress_port"] == I.PORT and c["services"] == ["mqtt:want"] and c["arch"] == ["amd64"] and "image" not in c
+    assert "ports" not in c and not c.get("host_network") and str(c["version"]) in open(os.path.join(root, "home_assistant", "app", "CHANGELOG.md"), encoding="utf-8").read() and "mainship.ingress" in d and f"ARG BUILD_VERSION={c['version']}\n" in d
     assert yaml.safe_load(open(os.path.join(root, "repository.yaml"), encoding="utf-8"))["name"]
