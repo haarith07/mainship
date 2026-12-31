@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>mainship · test</title>
+<style>
+:root{--bg:#0b0b0c;--line:#25252a;--ink:#ececec;--mute:#8a8a90;--red:#e05252;--green:#4cb879;--amber:#e8a33a;--mono:ui-monospace,"SF Mono",Menlo,monospace}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+header{height:52px;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid var(--line)}header a{color:var(--mute);text-decoration:none;font-size:14px}header b{font-weight:500}
+main{max-width:680px;margin:0 auto;padding:28px 16px 60px}h1{font-size:24px;font-weight:500;margin:0 0 6px}h2{font-size:16px;font-weight:500;margin:36px 0 8px}
+p{font-size:14px;line-height:1.55;color:var(--mute);margin:0 0 14px}
+button,.b{min-height:42px;padding:0 16px;font:inherit;font-size:14px;border-radius:2px;cursor:pointer;border:1px solid var(--line);background:none;color:var(--ink);text-decoration:none;display:inline-flex;align-items:center}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}button.go{min-height:64px;width:100%;justify-content:center;font-size:18px}button.stop{background:var(--red);border-color:var(--red);color:#fff}button:disabled{opacity:.45;cursor:default}
+button:focus-visible,.b:focus-visible,input:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.row{display:grid;grid-template-columns:12px 130px 1fr auto;gap:12px;align-items:center;border-top:1px solid var(--line);padding:11px 0;font-size:14px;min-height:64px}.row i{width:9px;height:9px;border-radius:50%;background:var(--amber)}.row.ok i{background:var(--green)}.row span{color:var(--mute);line-height:1.4}
+.fl{display:flex;gap:12px;align-items:center;border-top:1px solid var(--line);padding:10px 0;font-size:14px}.fl b{font:13px var(--mono)}.fl span{flex:1;color:var(--mute);overflow-wrap:anywhere}.fl button{min-height:34px;padding:0 10px;color:var(--mute)}
+input{background:var(--bg);border:1px solid var(--line);color:var(--ink);font:inherit;font-size:14px;height:42px;padding:0 10px;border-radius:2px;width:100%;margin:0 0 10px}
+.yes{color:var(--green)!important}.no{color:var(--red)!important}#msg{min-height:20px;color:var(--red)}[hidden]{display:none!important}
+@media(max-width:560px){.row{grid-template-columns:12px 1fr auto}.row span{grid-column:2/4;grid-row:2}}
+</style></head><body>
+<header><a href="/">← console</a><b>Test</b></header>
+<main>
+  <h1 id="day">Your 14-day test</h1><p id="sum">Get every line green, then fly a drone at least five times. mainship keeps the score.</p>
+  <div id="checks"></div>
+  <h2>Test flight</h2>
+  <p>Press when your drone comes into view of a camera, and again when it leaves. Fly near and far, on different days, where you are allowed to.</p>
+  <input id="note" maxlength="80" placeholder="Where? For example: over the yard, 30 m high" hidden><button id="fly" class="go pri" disabled>Drone in view</button><p id="msg" role="alert"></p>
+  <div id="flights"></div>
+  <h2>Your report</h2>
+  <p>One page: test flights caught and missed, false alerts and hours watched. It stays on this computer. Read it first, then send it to hello.mainship@gmail.com if you want to share it.</p>
+  <a class="b" id="see" href="/api/trial/report" target="_blank" rel="noopener">See the report</a> <a class="b" id="save" href="/api/trial/report?save=1">Save it</a>
+</main>
+<script>
+const $=i=>document.getElementById(i);let S=null,t0=0,busy=false;
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+function show(s){S=s;t0=Date.now()-(s.flying?s.flying.seconds*1000:0);if(s.day)$('day').textContent=s.day<=14?`Day ${s.day} of 14`:'Your test is complete';if(s.since)$('sum').textContent=`${s.hours} camera hours watched, ${s.false} false alert${s.false===1?'':'s'}.`;
+  $('checks').replaceChildren(...s.checks.map(c=>{const r=el('div','row'+(c.ok?' ok':''));r.append(el('i'),el('b',null,c.name),el('span',null,c.say));r.children[1].style.fontWeight=500;
+    if(c.act){const b=el('button',null,c.do);b.onclick=()=>post('autostart',{on:!c.ok});r.append(b)}else if(c.link){const a=el('a','b',c.do);a.setAttribute('href',c.link==='/cameras'?'/cameras':'/history');r.append(a)}return r}));
+  $('flights').replaceChildren(...s.flights.map(f=>{const r=el('div','fl');r.append(el('b',null,f.from.slice(5,16).replace('T',' ')),el('span',null,f.note||''));const c=f.seconds==null?el('span','no','Missed'):el('span','yes',`Caught after ${Math.round(f.seconds)} s`);c.style.flex='none';const x=el('button',null,'Remove');x.onclick=()=>post('flight',{do:'forget',id:f.id});r.append(c,x);return r}));
+  $('fly').disabled=busy||!s.checks[0].ok&&!s.flying;$('fly').classList.toggle('stop',!!s.flying);$('fly').classList.toggle('pri',!s.flying);$('note').hidden=!s.flying;for(const i of['see','save'])$(i).hidden=!s.since;tick()}
+function tick(){if(!S)return;if(S.flying){const n=Math.max(0,Math.floor((Date.now()-t0)/1000));$('fly').textContent=`It left  ·  ${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`}else $('fly').textContent=S.checks[0].ok?'Drone in view':'Add a working camera first'}
+async function post(p,b){busy=true;$('msg').textContent='';try{const r=await fetch(p==='flight'?'/api/trial/flight':'/api/trial/autostart',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}),j=await r.json();busy=false;if(!r.ok)$('msg').textContent=(j.detail||'That did not work')+'.';else{if(b.do==='stop')$('note').value='';show(j)}}catch(e){busy=false;$('msg').textContent='mainship did not answer. Is it still running?'}}
+$('fly').onclick=()=>post('flight',S.flying?{do:'stop',note:$('note').value}:{do:'start'});
+async function load(){try{const r=await fetch('/api/trial');if(r.status===401)return location='/login';if(!busy)show(await r.json())}catch(e){}}load();setInterval(load,5000);setInterval(tick,500);
+</script></body></html>

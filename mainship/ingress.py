@@ -11,7 +11,7 @@ PROXY = {"172.30.32.2", "127.0.0.1"}               # Home Assistant's proxy, and
 PORT = 8099
 PATH = re.compile(r"/api/hassio_ingress/[A-Za-z0-9_-]{8,200}")
 # our own pages only ever use these addresses, always right after a quote (tests/test_ingress.py checks every page)
-LINK = re.compile(rb"""(["'`])/(?=(?:api|ws|login|history|cameras|calibrate|frigate|home|phone)\b|["'`])""")
+LINK = re.compile(rb"""(["'`])/(?=(?:api|ws|login|history|cameras|calibrate|frigate|home|phone|trial)\b|["'`])""")
 SITE = """# made by the Home Assistant app. Cameras are added in the console.
 site: {name: Home, lat: 0.0, lon: 0.0, alt: 0}
 clock: wall

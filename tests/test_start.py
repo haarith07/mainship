@@ -42,3 +42,14 @@ def test_a_failed_graphics_install_falls_back_to_the_usual_one(tmp_path, monkeyp
     monkeypatch.setattr(start, "RUN", str(tmp_path)); monkeypatch.setattr(start, "run", run); monkeypatch.setattr(start.venv, "create", lambda *a, **k: None); monkeypatch.setattr(start, "torch_for", lambda: "auto")
     start.install(); assert "--torch-backend=auto" in calls[-2] and calls[-1] == calls[-2][:-1] and (tmp_path / "installed").exists()
     monkeypatch.setattr(start, "torch_for", lambda: None); (tmp_path / "installed").unlink(); n = len(calls); start.install(); assert len(calls) == n + 3
+
+@pytest.mark.parametrize("codes, comes_up, starts", [([1, 0], True, 2), ([0], True, 1), ([1], False, 1), ([1] * 9, True, 6)])
+def test_starts_again_after_a_crash_but_not_for_ever(tmp_path, monkeypatch, codes, comes_up, starts):
+    left = list(codes); n = []; up = [False]
+    class P:
+        def __init__(self, *a, **k): n.append(1); up[0] = comes_up
+        def poll(self): return None
+        def wait(self, *a): real(0.05); up[0] = False; return left.pop(0)
+    real = start.time.sleep; monkeypatch.setattr(start.time, "sleep", lambda s: real(0.001)); monkeypatch.setattr(start, "RUN", str(tmp_path)); monkeypatch.setattr(start, "ready", lambda p: up[0]); monkeypatch.setattr(start, "stay_awake", lambda: None)
+    monkeypatch.setattr(start, "install", lambda: "py"); monkeypatch.setattr(start, "get_model", lambda p: "m"); monkeypatch.setattr(start.platform, "system", lambda: "Linux"); opened = []; monkeypatch.setattr(start.webbrowser, "open", opened.append)
+    monkeypatch.setattr(start.subprocess, "Popen", P); start.main(); assert len(n) == starts and len(opened) == int(comes_up)

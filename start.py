@@ -71,6 +71,13 @@ def ready(port):
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://127.0.0.1:%d/api/me" % port, timeout=2) as r: return r.status == 200
     except OSError: return False
 
+def stay_awake():
+    """While mainship runs, this computer doesn't go to sleep by itself (the screen may). A laptop with its lid shut still does."""
+    try:
+        if WIN: import ctypes; ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)
+        elif platform.system() == "Darwin": subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
+    except (OSError, AttributeError): pass
+
 def main():
     os.makedirs(RUN, exist_ok=True)
     if ready(PORT): say("mainship is already running: http://127.0.0.1:%d" % PORT); webbrowser.open("http://127.0.0.1:%d" % PORT); return 0
@@ -90,15 +97,24 @@ def main():
         subprocess.run([py, "-c", "import cv2,time\nc=cv2.VideoCapture(0)\nfor _ in range(10):\n  c.read(); time.sleep(.1)"], cwd=HERE, stderr=subprocess.DEVNULL)
         env["OPENCV_AVFOUNDATION_SKIP_AUTH"] = "1"
     say("Starting mainship. Leave this window open; press Ctrl+C here to stop.")
-    p = subprocess.Popen([py, "-m", "mainship", "run", site, "--port", str(PORT)], cwd=HERE, env=env)
-    def show():
+    stay_awake(); was_up = []; falls = []
+    def show(p):
         for _ in range(240):
             if p.poll() is not None: return
-            if ready(PORT): say("Ready: http://127.0.0.1:%d" % PORT); webbrowser.open("http://127.0.0.1:%d" % PORT); return
+            if ready(PORT):
+                was_up.append(1); say("Ready: http://127.0.0.1:%d" % PORT)
+                if len(was_up) == 1: webbrowser.open("http://127.0.0.1:%d" % PORT)
+                return
             time.sleep(0.5)
-    threading.Thread(target=show, daemon=True).start()
-    try: return p.wait()
+    p = None
+    try:
+        while True:
+            p = subprocess.Popen([py, "-m", "mainship", "run", site, "--port", str(PORT)], cwd=HERE, env=env); threading.Thread(target=show, args=(p,), daemon=True).start(); rc = p.wait()
+            falls = [t for t in falls if time.time() - t < 3600] + [time.time()]
+            if rc == 0 or not was_up or len(falls) > 5: return rc          # stopped on purpose, never came up, or keeps falling over: starting it again won't help
+            say("mainship stopped by itself (%s). Starting it again ..." % rc); time.sleep(5)
     except KeyboardInterrupt:
+        if p is None: return 0
         if p.poll() is None: p.terminate()
         try: p.wait(10)
         except subprocess.TimeoutExpired: p.kill()

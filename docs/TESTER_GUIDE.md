@@ -1,6 +1,6 @@
 # Testing mainship on your cameras
 
-It takes about 30 minutes, and we do it with you online. mainship runs on your computer, so your video stays with you.
+You can do this yourself in about 30 minutes, today. Stuck? Write to hello.mainship@gmail.com. mainship runs on your computer, so your video stays with you.
 
 ## What you need
 - **A camera that sees open sky.** A wired or Wi-Fi IP camera, or a recorder. Battery cameras and Ring, Blink or Nest usually don't work.
@@ -9,19 +9,15 @@ It takes about 30 minutes, and we do it with you online. mainship runs on your c
 - **Someone who can fly a small drone there,** legally and with the landowner's permission.
 
 ## 1. Install
-**Mac**
-1. Install Python from python.org (the big yellow button).
-2. Download https://github.com/haarith07/mainship/archive/refs/heads/main.zip and open it.
-3. Open Terminal, type `cd ` with a space after it, drag the mainship folder onto the window and press Enter.
-4. Type `python3 start.py` and press Enter.
+**Mac:** press Command and Space, type `Terminal` and press Return. Paste this line and press Return:
 
-**Windows**
-1. Install Python from python.org. Tick "Add python.exe to PATH" on the first screen.
-2. Download https://github.com/haarith07/mainship/archive/refs/heads/main.zip, right-click it and choose Extract All.
-3. Open the extracted folder until you see `start.py`. Click the address bar, type `cmd` and press Enter.
-4. Type `py start.py` and press Enter.
+    curl -fsSL https://www.mainship.co/get.sh | sh
 
-The first start downloads what it needs and can take several minutes. Then mainship opens in your browser. Leave the black window open: closing it stops mainship.
+**Windows:** click Start, type `PowerShell` and open it. Paste this line and press Enter:
+
+    irm https://www.mainship.co/get.ps1 | iex
+
+The first start downloads what it needs and can take several minutes. Then mainship opens in your browser. Leave the other window open: closing it stops mainship. A mainship icon on your desktop starts it next time.
 
 That window also says what mainship runs on. If your PC has an NVIDIA card but it says "running on the processor", update the NVIDIA driver, delete the `.run/env` folder inside the mainship folder and start it again.
 
@@ -35,27 +31,22 @@ If it won't connect:
 - **Nothing found on a Mac:** System Settings > Privacy & Security > Local Network > allow Terminal.
 - **Still stuck:** send us the make, the model and the message. Never send the password.
 
-## 3. Keep it running
-- Turn off sleep and plug the computer in. Hours when it sleeps don't count.
-- After a restart, start it again the same way. Your cameras and alerts are still there.
+## 3. Open the Test page
+Click **Test** at the top of the console. It lists what has to be right and shows it in green when it is.
+- **Starts by itself:** turn it on. mainship then opens each time you log in to this computer. If the computer asks for a password after a restart, nobody is watching until someone logs in.
+- mainship keeps the computer awake while it runs. A laptop with its lid shut still sleeps, so leave it open and plugged in.
+- If mainship stops by itself, it starts again.
 
 ## 4. Every day: two minutes
 Open the console and click **History**. It shows how many alerts need checking. Look at each picture and answer **Was it a drone? Yes / No**. This is the most useful thing you do.
 
 ## 5. Fly at least five times
-Fly on different days, near and far. For each flight, write down when the drone came into view and when it left, using the clock on the mainship computer. Save it in the mainship folder as `flights.csv`:
-
-    start,end,note
-    2027-01-22T14:03:10,2027-01-22T14:05:00,over the yard
+On the Test page, press **Drone in view** when your drone comes into view of a camera, and **It left** when it leaves. It shows straight away whether mainship caught it. Fly on different days, near and far.
 
 ## 6. Your report
-In the same kind of window as step 1:
-- Mac: `python3 tools/trial_report.py --site "Your site" --flights flights.csv`
-- Windows: `py tools/trial_report.py --site "Your site" --flights flights.csv`
-
-It makes `trial_report.html`. Open it and read it first. Then you choose whether to send it to us.
+On the Test page, press **See the report**. It's one page, made on your computer. Read it first. Then you choose whether to save it and send it to us.
 
 ## Good to know
 - It will miss some drones and raise some false alerts. Keep your usual security running.
 - Pictures and 15-second clips of alerts stay on your computer, in `.run/alerts`, for 30 days.
-- To remove mainship, close its window and delete the folder.
+- To remove mainship, turn off **Starts by itself** on the Test page, close its window, then delete the folder and the desktop icon.

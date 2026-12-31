@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from .auth import Auth
 from .calibrate import solve
 from .geometry import Camera
-from . import cameras, camera_cli
+from . import autostart, cameras, camera_cli, trial
 
 WEB = os.path.join(os.path.dirname(__file__), "web")
 COOKIE = "mainship_session"
@@ -46,6 +46,13 @@ class HomeSet(BaseModel):
 
 class FrigateSet(BaseModel):
     url: str = ""; username: str = ""; password: str = ""; camera: str = ""
+
+class Flight(BaseModel):
+    do: str                  # start | stop | forget
+    note: str = ""; id: int = 0
+
+class Switch(BaseModel):
+    on: bool
 
 class CalApply(BaseModel):
     azimuth: float; elevation: float; hfov: float; roll: float = 0.0
@@ -157,6 +164,29 @@ def create_app(engine):
         kind = {"picture.jpg": "image/jpeg", "clip.webm": "video/webm"}.get(name); pr = getattr(engine, "proof", None)
         if not kind or pr is None or not os.path.isfile(pr.path(aid, name)): raise HTTPException(404)
         return FileResponse(pr.path(aid, name), media_type=kind, headers={"Cache-Control": "private, max-age=3600"})
+
+    # ---------- a site's 14-day test ----------
+    test = trial.Trial(engine, autostart.Starter() if local_only else None)          # only start.py's own install may add itself to what starts at login
+    @app.get("/trial")
+    def trial_page(): return FileResponse(os.path.join(WEB, "trial.html"))
+    @app.get("/api/trial")
+    def trial_get(): return test.status()
+    @app.post("/api/trial/flight")
+    def trial_flight(b: Flight, u=Depends(need("operator"))):
+        try: test.begin() if b.do == "start" else test.finish(b.note) if b.do == "stop" else test.forget(b.id) if b.do == "forget" else (_ for _ in ()).throw(ValueError("unknown"))
+        except ValueError as e: raise HTTPException(400, str(e))
+        return test.status()
+    @app.post("/api/trial/autostart")
+    def trial_autostart(b: Switch, u=Depends(need("admin"))):
+        if not test.starter: raise HTTPException(400, "This way of running mainship starts another way")
+        try: test.starter.set(b.on)
+        except OSError: raise HTTPException(500, "This computer didn't allow it")
+        return test.status()
+    @app.get("/api/trial/report")
+    def trial_report(save: bool = False):
+        h = test.report(str((engine.cfg.get("site") or {}).get("name") or "My site"), __version__)
+        if h is None: raise HTTPException(404, "Nothing watched yet")
+        return Response(h, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'", **({"Content-Disposition": 'attachment; filename="mainship_test_report.html"'} if save else {})})
 
     # ---------- cameras ----------
     def worker(cid):
