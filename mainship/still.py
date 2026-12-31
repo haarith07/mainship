@@ -10,7 +10,9 @@ from collections import deque
 HOLD_S = 8.0          # compare with pictures at least this old
 KEEP_S = 20.0         # and at most this old
 STEP_S = 1.0          # one remembered picture a second (0.9 MB each at 1280 x 720)
-MIN_PX = 24           # smaller objects show too little change to be sure: never called fixed
+MIN_PX = 12           # smaller objects show too little change to be sure: never called fixed
+SMALL_PX = 24         # and between the two, stricter: a small drone changes fewer pixels than a big one
+SMALL_SAME, SMALL_SHARE = 0.97, 0.9
 SAME = 0.95           # measured at 8 s: fixed scenery 1.00, real drones 0.04-0.55
 SHARE = 0.6           # of the older pictures must match: people and cars pass in front of the others. At 1/3 a drone swaying 1 px was called fixed
 WIDE = 1280           # remembered no larger than this. Compared pixel on pixel: allowing even 1 px of shift also forgave gently hovering drones
@@ -47,7 +49,8 @@ class Still:
         if x1 - x0 < 6 or y1 - y0 < 6: return False
         now = g[y0:y1, x0:x1]
         m = [float(cv2.matchTemplate(p[y0:y1, x0:x1], now, cv2.TM_CCOEFF_NORMED).max()) for p in old] if now.std() > 1 else [0.0]
-        if sum(v >= SAME for v in m) >= max(2, SHARE * len(m)): self.spots.append((t, x, y, size)); return True
+        same, share = (SMALL_SAME, SMALL_SHARE) if size < SMALL_PX else (SAME, SHARE)
+        if sum(v >= same for v in m) >= max(2, share * len(m)): self.spots.append((t, x, y, size)); return True
         # someone is in front of it right now: it was fixed a moment ago, and a box in the same place and of the same size is still it
         return any(np.hypot(x - a, y - b) < 0.25 * s and 0.6 < size / s < 1.6 for _, a, b, s in self.spots)
 

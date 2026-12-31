@@ -38,8 +38,21 @@ def test_drone_arriving_at_an_empty_spot_and_in_front_of_scenery():
 def test_a_drone_seen_flying_in_is_never_fixed_even_if_it_hangs_dead_still():
     S = Still(); assert not any(look(S, i, 200 + min(i, 20) * 5, 100, tid=7) for i in range(120))
 
-def test_small_objects_are_left_alone():
-    S = Still(); assert not any(look(S, i, 300, 100, w=18, h=9) for i in range(60))
+def tiny(i, size, sway=0.0):
+    """A window ledge (sway 0) or a small drone hovering: drawn big, then shrunk, as a far camera would see it."""
+    f = scene(300, 100, seed=i); n = size * 8; g = np.full((n, n), 150.0); c = n / 2 + sway * n * np.sin(i * .7) / 10; a = .25 * sway * np.sin(i * 1.3)
+    cv2.line(g, (int(c - .45 * n * np.cos(a)), int(n / 2 - .45 * n * np.sin(a))), (int(c + .45 * n * np.cos(a)), int(n / 2 + .45 * n * np.sin(a))), 30, n // 10, cv2.LINE_AA); cv2.circle(g, (int(c), n // 2), n // 6, 20, -1)
+    f[40:40 + size, 100:100 + size] = np.dstack([cv2.resize(g, (size, size), interpolation=cv2.INTER_AREA)] * 3) + np.random.default_rng(i).normal(0, 2, (size, size, 1)); return f
+def small(size, sway):
+    S = Still(); out = []
+    for i in range(60): f = tiny(i, size, sway); S.watch(i * .5, f); out.append(S.seen(i * .5, f, Detection(100 + size / 2, 40 + size / 2, size, size, .6)))
+    return out
+
+def test_small_fixed_things_are_recognised_but_a_small_hovering_drone_is_not():
+    for size in (14, 18, 22): assert all(small(size, 0.0)[24:]) and not any(small(size, 1.0))
+
+def test_the_smallest_objects_are_left_alone():
+    assert not any(small(10, 0.0))
 
 def test_a_new_recording_starts_afresh():
     S = Still(); [look(S, i, 300, 100) for i in range(40)]; assert not look(S, 0, 300, 100) and len(S.old) == 1
