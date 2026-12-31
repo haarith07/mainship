@@ -3,6 +3,7 @@ import os, threading, time
 import numpy as np, cv2, yaml
 from .geometry import Camera, ray_angles
 from .detect import MotionDetector
+from .still import Still, judge
 from .track import Tracker, analyse, FLAP_MIN_SAMPLES, FLAP_WINDOW_S
 from .fusion import Fuser
 from .alerts import AlertManager
@@ -111,7 +112,7 @@ class CameraWorker(threading.Thread):
         # frame; with clock: video, tracking runs on the video's own time. For demos and recordings, not live sites.
         self.cam, self.source, self.det_cfg, self.clock, self.loop, self.every = cam, source, det_cfg, clock, loop, every
         self.speed = float(speed)
-        self.tracker = Tracker(); self.lock = threading.Lock(); self.snapshot = {}; self.jpeg = None; self.last_frame = None; self.alerting = set(); self.watched = 0.0; self._took = None; self._own_picture = False
+        self.tracker = Tracker(); self.still = Still(); self.fixed = {}; self.lock = threading.Lock(); self.snapshot = {}; self.jpeg = None; self.last_frame = None; self.alerting = set(); self.watched = 0.0; self._took = None; self._own_picture = False
         self.status = dict(state="starting", fps=0.0, dets=0); self.stop = False; self.t = 0.0; self.ring = None; self.light = light.Light(); self.looked = (0.0, None)      # ring: the last seconds, for an alert's clip; looked: the picture the last look was at
         self._snug = det_cfg.get("kind") == "rfdetr"; self._marks = {}
 
@@ -145,7 +146,7 @@ class CameraWorker(threading.Thread):
             began = time.monotonic(); n, t, frame = got; self.t = t                      # t = when the frame arrived, not when we got round to it
             if look is None: self._process(det(frame), frame, t)
             else:
-                look.watch(frame); near = self._followed(t)
+                look.watch(frame); self.still.watch(t, frame); near = self._followed(t)
                 if not look.due(t, near):
                     self.last_frame = frame; self.status["dark"] = self.light.look(t, frame)                    # nothing moves, nothing followed: leave the detector to others
                     self.status["delay_s"] = 0.0; continue
@@ -202,18 +203,20 @@ class CameraWorker(threading.Thread):
                 self._process(det(frame), frame, t)
             cap.release()
             if not self.loop: self.status["state"] = "ended"; break
-            offset = self.t + 2.0; self.tracker = Tracker()
+            offset = self.t + 2.0; self.tracker = Tracker(); self.still = Still(); self.fixed = {}
 
     def _process(self, dets, frame, t):
         if frame.shape[1] != self.cam.width or frame.shape[0] != self.cam.height:
             self.cam.width, self.cam.height = frame.shape[1], frame.shape[0]
-        self.last_frame = frame; dark = self.status["dark"] = self.light.look(t, frame)
+        self.last_frame = frame; self.still.watch(t, frame); dark = self.status["dark"] = self.light.look(t, frame)
         if self._snug: dets = self._fitted(dets, frame)
         self.tracker.update(t, dets); self._n += 1
         snap = {}
         for tr in self.tracker.live(t):
             if t - tr.last_t > max(0.4, 1.5 * self.tracker.interval): continue
-            snap[tr.id] = (tr.last_t, tr.last, light.judge(analyse(tr, self.tracker.interval), dark), [(round((b[0] + b[2]) / 2), round((b[1] + b[3]) / 2)) for b in (h[1].shown() for h in tr.hist[-40:])])
+            if tr.last_t == t: self.fixed[tr.id] = self.still.seen(t, frame, tr.last, tr.id)
+            snap[tr.id] = (tr.last_t, tr.last, light.judge(judge(analyse(tr, self.tracker.interval), self.fixed.get(tr.id, False)), dark), [(round((b[0] + b[2]) / 2), round((b[1] + b[3]) / 2)) for b in (h[1].shown() for h in tr.hist[-40:])])
+        live = {tr.id for tr in self.tracker.live(t)}; self.fixed = {k: v for k, v in self.fixed.items() if k in live}
         with self.lock: self.snapshot = snap; self.looked = (t, frame)
         if self.ring is not None and not self._own_picture: self.ring.add(t, frame)
         self.status.update(dets=len(dets), slow=self.tracker.interval * FLAP_MIN_SAMPLES > FLAP_WINDOW_S); now = time.monotonic()
