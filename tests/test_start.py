@@ -47,9 +47,9 @@ def test_a_failed_graphics_install_falls_back_to_the_usual_one(tmp_path, monkeyp
 def test_starts_again_after_a_crash_but_not_for_ever(tmp_path, monkeypatch, codes, comes_up, starts):
     left = list(codes); n = []; up = [False]
     class P:
-        def __init__(self, *a, **k): n.append(1); up[0] = comes_up
-        def poll(self): return None
-        def wait(self, *a): real(0.05); up[0] = False; return left.pop(0)
+        def __init__(self, *a, **k): n.append(1); self.rc = None; up[0] = comes_up
+        def poll(self): return self.rc
+        def wait(self, *a): real(0.1); up[0] = False; self.rc = left.pop(0); real(0.05); return self.rc
     real = start.time.sleep; monkeypatch.setattr(start.time, "sleep", lambda s: real(0.001)); monkeypatch.setattr(start, "RUN", str(tmp_path)); monkeypatch.setattr(start, "ready", lambda p: up[0]); monkeypatch.setattr(start, "stay_awake", lambda: None)
     monkeypatch.setattr(start, "install", lambda: "py"); monkeypatch.setattr(start, "get_model", lambda p: "m"); monkeypatch.setattr(start.platform, "system", lambda: "Linux"); opened = []; monkeypatch.setattr(start.webbrowser, "open", opened.append)
     monkeypatch.setattr(start.subprocess, "Popen", P); start.main(); assert len(n) == starts and len(opened) == int(comes_up)
