@@ -28,6 +28,11 @@ def test_mainship_was_quicker_than_the_button(site):
     e, T, t = site; hours(e, NOW); t.v += timedelta(minutes=5); alert(e, t.v - timedelta(seconds=3)); T.begin(); t.v += timedelta(seconds=9); T.finish(); assert T.status()["flights"][0]["seconds"] == 0
     t.v += timedelta(minutes=3); T.begin(); t.v += timedelta(seconds=9); T.finish(); assert T.status()["flights"][0]["seconds"] is None
 
+def test_a_flight_from_earlier(site):
+    e, T, t = site; hours(e, NOW); t.v += timedelta(minutes=20); alert(e, NOW + timedelta(minutes=5, seconds=7)); T.add("2027-01-20T14:05", 30, "alone"); f = T.status()["flights"][0]; assert f["seconds"] == 7 and f["note"] == "alone"
+    for at, s in (("2027-01-20T14:30", 30), ("soon", 30), ("2027-01-20T14:05", 0), ("2027-01-20T14:05", 9999), ("2027-01-20T14:05+00:00", 30)):
+        with pytest.raises(ValueError): T.add(at, s)
+
 def test_a_forgotten_flight_ends_by_itself(site):
     e, T, t = site; hours(e, NOW); T.begin(); t.v += timedelta(hours=5); assert T.status()["flying"] is None and T._all()[0]["end"] == (NOW + timedelta(seconds=trial.LONGEST_S)).isoformat()
 

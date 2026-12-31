@@ -48,8 +48,8 @@ class FrigateSet(BaseModel):
     url: str = ""; username: str = ""; password: str = ""; camera: str = ""
 
 class Flight(BaseModel):
-    do: str                  # start | stop | forget
-    note: str = ""; id: int = 0
+    do: str                  # start | stop | add | forget
+    note: str = ""; id: int = 0; at: str = ""; seconds: int = 0
 
 class Switch(BaseModel):
     on: bool
@@ -173,7 +173,7 @@ def create_app(engine):
     def trial_get(): return test.status()
     @app.post("/api/trial/flight")
     def trial_flight(b: Flight, u=Depends(need("operator"))):
-        try: test.begin() if b.do == "start" else test.finish(b.note) if b.do == "stop" else test.forget(b.id) if b.do == "forget" else (_ for _ in ()).throw(ValueError("unknown"))
+        try: test.begin() if b.do == "start" else test.finish(b.note) if b.do == "stop" else test.add(b.at, b.seconds, b.note) if b.do == "add" else test.forget(b.id) if b.do == "forget" else (_ for _ in ()).throw(ValueError("unknown"))
         except ValueError as e: raise HTTPException(400, str(e))
         return test.status()
     @app.post("/api/trial/autostart")

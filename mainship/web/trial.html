@@ -13,8 +13,9 @@ button:focus-visible,.b:focus-visible,input:focus-visible{outline:2px solid var(
 .row{display:grid;grid-template-columns:12px 130px 1fr auto;gap:12px;align-items:center;border-top:1px solid var(--line);padding:11px 0;font-size:14px;min-height:64px}.row i{width:9px;height:9px;border-radius:50%;background:var(--amber)}.row.ok i{background:var(--green)}.row span{color:var(--mute);line-height:1.4}
 .fl{display:flex;gap:12px;align-items:center;border-top:1px solid var(--line);padding:10px 0;font-size:14px}.fl b{font:13px var(--mono)}.fl span{flex:1;color:var(--mute);overflow-wrap:anywhere}.fl button{min-height:34px;padding:0 10px;color:var(--mute)}
 input{background:var(--bg);border:1px solid var(--line);color:var(--ink);font:inherit;font-size:14px;height:42px;padding:0 10px;border-radius:2px;width:100%;margin:0 0 10px}
+details{margin:0 0 18px;font-size:14px}summary{cursor:pointer;color:var(--mute);padding:6px 0}form{display:grid;grid-template-columns:1.4fr 1fr 1.4fr auto;gap:10px;align-items:end;margin-top:8px}form label{color:var(--mute);font-size:13px}form input{margin:6px 0 0;color-scheme:dark}
 .yes{color:var(--green)!important}.no{color:var(--red)!important}#msg{min-height:20px;color:var(--red)}[hidden]{display:none!important}
-@media(max-width:560px){.row{grid-template-columns:12px 1fr auto}.row span{grid-column:2/4;grid-row:2}}
+@media(max-width:560px){form{grid-template-columns:1fr}.row{grid-template-columns:12px 1fr auto}.row span{grid-column:2/4;grid-row:2}}
 </style></head><body>
 <header><a href="/">← console</a><b>Test</b></header>
 <main>
@@ -23,6 +24,7 @@ input{background:var(--bg);border:1px solid var(--line);color:var(--ink);font:in
   <h2>Test flight</h2>
   <p>Press when your drone comes into view of a camera, and again when it leaves. Fly near and far, on different days, where you are allowed to.</p>
   <input id="note" maxlength="80" placeholder="Where? For example: over the yard, 30 m high" hidden><button id="fly" class="go pri" disabled>Drone in view</button><p id="msg" role="alert"></p>
+  <details><summary>Flying alone? Add a flight from earlier</summary><form id="late"><label>Came into view<input id="at" type="datetime-local" step="1" required></label><label>Seconds in view<input id="secs" type="number" min="1" max="1800" value="30" required></label><label>Where<input id="where" maxlength="80"></label><button>Add</button></form></details>
   <div id="flights"></div>
   <h2>Your report</h2>
   <p>One page: test flights caught and missed, false alerts and hours watched. It stays on this computer. Read it first, then send it to hello.mainship@gmail.com if you want to share it.</p>
@@ -39,5 +41,6 @@ function show(s){S=s;t0=Date.now()-(s.flying?s.flying.seconds*1000:0);if(s.day)$
 function tick(){if(!S)return;if(S.flying){const n=Math.max(0,Math.floor((Date.now()-t0)/1000));$('fly').textContent=`It left  ·  ${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`}else $('fly').textContent=S.checks[0].ok?'Drone in view':'Add a working camera first'}
 async function post(p,b){busy=true;$('msg').textContent='';try{const r=await fetch(p==='flight'?'/api/trial/flight':'/api/trial/autostart',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}),j=await r.json();busy=false;if(!r.ok)$('msg').textContent=(j.detail||'That did not work')+'.';else{if(b.do==='stop')$('note').value='';show(j)}}catch(e){busy=false;$('msg').textContent='mainship did not answer. Is it still running?'}}
 $('fly').onclick=()=>post('flight',S.flying?{do:'stop',note:$('note').value}:{do:'start'});
+$('late').onsubmit=e=>{e.preventDefault();post('flight',{do:'add',at:$('at').value,seconds:+$('secs').value,note:$('where').value})};
 async function load(){try{const r=await fetch('/api/trial');if(r.status===401)return location='/login';if(!busy)show(await r.json())}catch(e){}}load();setInterval(load,5000);setInterval(tick,500);
 </script></body></html>

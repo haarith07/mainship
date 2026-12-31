@@ -41,7 +41,7 @@ Click **Test** at the top of the console. It lists what has to be right and show
 Open the console and click **History**. It shows how many alerts need checking. Look at each picture and answer **Was it a drone? Yes / No**. This is the most useful thing you do.
 
 ## 5. Fly at least five times
-On the Test page, press **Drone in view** when your drone comes into view of a camera, and **It left** when it leaves. It shows straight away whether mainship caught it. Fly on different days, near and far.
+On the Test page, press **Drone in view** when your drone comes into view of a camera, and **It left** when it leaves. It shows straight away whether mainship caught it. Flying alone? Note the time on your phone and add the flight afterwards with **Add a flight from earlier**. Fly on different days, near and far.
 
 ## 6. Your report
 On the Test page, press **See the report**. It's one page, made on your computer. Read it first. Then you choose whether to save it and send it to us.

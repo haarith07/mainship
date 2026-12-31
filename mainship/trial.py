@@ -69,7 +69,7 @@ class Trial:
     def __init__(self, engine, starter=None, now=lambda: datetime.now().replace(microsecond=0)): self.e, self.starter, self.now = engine, starter, now; getattr(engine, "store", None) and engine.store.q(SCHEMA)
     def _db(self): return next(r["file"] for r in self.e.store.q("PRAGMA database_list") if r["name"] == "main")
     def _all(self):
-        R = self.e.store.q("SELECT * FROM flights ORDER BY id")
+        R = self.e.store.q("SELECT * FROM flights ORDER BY start, id")
         for r in R:                                              # nobody pressed stop: a forgotten flight must not swallow a day of alerts
             if r["end"] is None and (self.now() - T(r["start"])).total_seconds() > LONGEST_S: r["end"] = (T(r["start"]) + timedelta(seconds=LONGEST_S)).isoformat(); self.e.store.q("UPDATE flights SET end=? WHERE id=?", (r["end"], r["id"]))
         return R
@@ -81,6 +81,12 @@ class Trial:
         f = self.flying()
         if not f: raise ValueError("No flight is running")
         self.e.store.q("UPDATE flights SET end=?, note=? WHERE id=?", (max(self.now(), T(f["start"]) + timedelta(seconds=1)).isoformat(), " ".join(str(note).split())[:80], f["id"]))
+    def add(self, at, seconds, note=""):
+        """A flight from earlier: who flies alone can't press the button."""
+        try: a = T(str(at)); s = int(seconds)
+        except ValueError: raise ValueError("Give the time it came into view")
+        if a.tzinfo or a > self.now() or not 1 <= s <= LONGEST_S: raise ValueError("Give a time that has passed, and 1 second to 30 minutes in view")
+        self.e.store.insert("INSERT INTO flights(start, end, note) VALUES(?,?,?)", (a.isoformat(), min(self.now(), a + timedelta(seconds=s)).isoformat(), " ".join(str(note).split())[:80]))
     def forget(self, i): self.e.store.q("DELETE FROM flights WHERE id=?", (int(i),))
     def numbers(self):
         db = self._db(); seen, first = found(db)
