@@ -22,10 +22,11 @@ details{border-top:1px solid var(--line);margin-top:20px;padding-top:14px}summar
 #shot{display:none;width:100%;border:1px solid var(--line);margin-top:14px}
 #mine{list-style:none;padding:0;margin:0 0 28px}#mine li{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);padding:8px 0;font-size:14px}#mine li:last-child{border-bottom:1px solid var(--line)}
 #mine b{font-weight:500;flex:1;overflow-wrap:anywhere}#mine small{color:var(--mute);font-family:var(--mono);font-size:12px}#mine .sure{border-color:var(--red);color:var(--red)}
+#auto{border:1px solid var(--line);padding:16px;margin:0 0 28px}#auto p{color:var(--ink);margin:0 0 12px}
 </style></head><body>
 <header><a href="/">← console</a><b>Cameras</b></header>
 <main>
-  <section id="have" hidden><h1>Your cameras</h1><ul id="mine"></ul><p id="mmsg" class="bad" aria-live="polite"></p></section>
+  <section id="have" hidden><h1>Your cameras</h1><ul id="mine"></ul><div id="auto" hidden><p></p><button type="button"></button></div><p id="mmsg" class="bad" aria-live="polite"></p></section>
   <h1>Add a camera</h1>
   <p>mainship tests the picture first and only saves a camera that works.</p>
   <p class="warn" id="plain" hidden>This page is not encrypted, so the camera password travels in the clear. Use it only on a network you trust.</p>
@@ -80,6 +81,11 @@ async function mine(){const s=await fetch('/api/state').then(r=>r.json()).catch(
     b.onclick=async()=>{if(!sure){sure=1;b.textContent='Stop watching it?';b.classList.add('sure');setTimeout(()=>{sure=0;b.textContent='Remove';b.classList.remove('sure')},5000);return}
       b.disabled=true;const r=await fetch('/api/setup/cameras/'+encodeURIComponent(c.id),{method:'DELETE'});const j=await r.json().catch(()=>({}));$('mmsg').textContent=r.ok?'':'Not removed: '+(j.detail||'try again')+'.';b.classList.remove('sure');setTimeout(mine,400)};
     li.append(n,st,b);$('mine').append(li)}}
-mine();setInterval(mine,3000);
+// Starts by itself after you log in: offered here as soon as a camera is being watched. Hidden once it is on, and where mainship starts another way.
+async function auto(){const t=await fetch('/api/trial').then(r=>r.json()).catch(()=>null),c=t&&(t.checks||[]).find(x=>x.act==='autostart');$('auto').hidden=!c||c.ok||$('have').hidden;if($('auto').hidden)return;
+  const p=$('auto').querySelector('p'),b=$('auto').querySelector('button');p.textContent='Keep watching after a restart? mainship can start by itself when you log in, so you never open it by hand.';b.textContent='Turn on';
+  b.onclick=async()=>{b.disabled=true;const r=await fetch('/api/trial/autostart',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({on:true})});const j=await r.json().catch(()=>({}));
+    if(r.ok){p.textContent='Done. It starts when you log in. Turn it off any time on the Test page.';b.hidden=true}else{p.textContent='Not turned on: '+(typeof j.detail==='string'?j.detail:'try again')+'.';b.disabled=false}}}
+mine().then(auto);setInterval(mine,3000);
 fetch('/api/me').then(r=>r.json()).then(m=>{if(m.role!=='admin')location.href='/'});
 </script></body></html>
