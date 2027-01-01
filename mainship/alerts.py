@@ -73,6 +73,8 @@ class AlertManager:
             if "bird check" in view["pattern"]: confirmed = False     # the best view hasn't finished its bird check yet
             known = getattr(T, "aircraft", None)
             if known: rejected = False
+            said = self.alerts.get(self.by_target.get(T.id)) or {}
+            if said.get("decision") == "confirm": rejected = False      # a person looked and said it is a drone: nothing here may overrule them
             T.reject_streak = (getattr(T, "reject_streak", 0) + 1) if rejected else 0
             if T.reject_streak >= 10: T.not_drone_t = t             # ~2 s of agreement that this is a bird or other non-drone
             ok_now = confirmed and not rejected and not known

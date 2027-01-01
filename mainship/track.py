@@ -10,6 +10,7 @@ FLAP_THRESHOLD = 0.15  # see analyse(); tune on real footage
 FLAP_WINDOW_S = 4.0
 SIZE_JUMP = 0.6         # log of the area: no box between one size and 1.8 times that = two kinds of box, see _one_size
 FLAP_MIN_SAMPLES = 30
+WILD_BOXES = 0.1       # share of looks whose box may be far off without it counting as wings
 TYPE_MIN_SIZE_PX = 12   # type votes only from blobs at least this big. Measured (test range, det_rfdetr_v4 + cls_types):
                         # far drones are 5-7 px, and there the classifier answers 'fixed_wing_recon' for everything
                         # (swarm: 2854/2854 votes, quads included, median prob 0.84) -> 'Orlan-type' on every far drone.
@@ -80,6 +81,11 @@ def _one_size(area):
     for m in (big, ~big): out[m] /= np.median(area[m])
     return out
 
+def _beat(resid):
+    """How much the area wobbles all the time, in the same units as a plain standard deviation. The odd wild box is left out: on 2 Jan 2027 one box in 112,
+    drawn round two drones at once, read as wings for 4 s and closed the alert of a real drone 200 px wide. Wings beat in every look, so they stay."""
+    a = np.sort(np.abs(resid - np.mean(resid)))[:max(1, int(round(len(resid) * (1 - WILD_BOXES))))]; return float(np.sqrt(np.mean(a ** 2)))
+
 def analyse(tr, interval=0.0):
     """Behaviour + type verdict for one track. interval: seconds between the frames this camera really gets looked at."""
     t = np.array([h[0] for h in tr.hist]); D = [h[1] for h in tr.hist]
@@ -112,7 +118,7 @@ def analyse(tr, interval=0.0):
     flap = 0.0
     if size >= FLAP_MIN_SIZE_PX and len(area) >= FLAP_MIN_SAMPLES:
         area = _one_size(area); resid = area - _smooth(area[:, None], 7)[:, 0]
-        flap = float(np.std(resid) / max(np.mean(area), 1e-6))
+        flap = _beat(resid) / max(float(np.mean(area)), 1e-6)
     rel = speed / max(size, 1)
     if nd > 0.5: p = "classifier: not a drone"
     elif flap > FLAP_THRESHOLD: p = "flapping (bird-like)"
