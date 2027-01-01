@@ -67,6 +67,7 @@ def create_app(engine):
     from . import __version__
     app = FastAPI(title="mainship", version=__version__)
     auth = make_auth(engine)
+    in_home = bool(engine.cfg.get("home_assistant_app"))
     OPEN = {"/login", "/api/login", "/favicon.ico", "/healthz"}
 
     # `local_only: true` (start.py): no login, so refuse anything not addressed to this computer. The Host check stops a web page
@@ -75,6 +76,11 @@ def create_app(engine):
     def local(c):
         o = c.headers.get("origin")
         return (c.client is None or c.client.host in LOCAL) and c.url.hostname in LOCAL and (not o or urllib.parse.urlsplit(o).hostname in LOCAL)
+
+    def foreign(c):
+        """Asked for by a page of another site. SameSite cookies stop most of that; this also covers a console without a login, and the live connection."""
+        if in_home: return False                    # inside Home Assistant the address bar shows Home Assistant's own name, and only it can reach this (ingress.py)
+        o = c.headers.get("origin"); return bool(o) and urllib.parse.urlsplit(o).netloc.lower() != (c.headers.get("host") or "").lower()
 
     def user_of(req_or_ws):
         if auth is None: return dict(name="local", role="admin")
@@ -92,6 +98,11 @@ def create_app(engine):
         want, got = (engine.cfg.get("remote_id") or {}).get("key"), request.headers.get("x-mainship-key")
         return bool(want and got and hmac.compare_digest(str(want).encode(), str(got).encode()))
 
+    # what every answer carries: no other site may frame the console (a click on "Dismiss" that you didn't mean), guess at file types or learn its address
+    SAFE = {"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "Permissions-Policy": "camera=(), microphone=(), geolocation=()"}
+    PAGE = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    MOST = 2 << 20                                # no request here is ever bigger than 2 MB
+
     @app.middleware("http")
     async def gate(request: Request, call_next):
         p = request.url.path
@@ -103,6 +114,16 @@ def create_app(engine):
             if p.startswith("/api/"): return JSONResponse({"detail": "login required"}, status_code=401)
             return RedirectResponse("/login")
         return await call_next(request)
+
+    @app.middleware("http")
+    async def dress(request: Request, call_next):
+        size = request.headers.get("content-length")
+        if size and (not size.isdigit() or int(size) > MOST): r = JSONResponse({"detail": "too big"}, status_code=413)
+        elif request.method not in ("GET", "HEAD", "OPTIONS") and foreign(request): r = JSONResponse({"detail": "asked for by another site"}, status_code=403)
+        else: r = await call_next(request)
+        for k, v in SAFE.items(): r.headers.setdefault(k, v if not in_home or k != "X-Frame-Options" else "SAMEORIGIN")
+        if r.headers.get("content-type", "").startswith("text/html"): r.headers.setdefault("Content-Security-Policy", PAGE if not in_home else PAGE.replace("frame-ancestors 'none'", "frame-ancestors 'self'"))
+        return r
 
     def need(role):
         def dep(request: Request):
@@ -140,7 +161,7 @@ def create_app(engine):
     def logout():
         r = JSONResponse({"ok": True}); r.delete_cookie(COOKIE); return r
     @app.get("/api/me")
-    def me(request: Request): return dict(user_of(request) or {}, auth=auth is not None, local_only=local_only, in_home=bool(engine.cfg.get("home_assistant_app")))      # in_home: Home Assistant is the login
+    def me(request: Request): return dict(user_of(request) or {}, auth=auth is not None, local_only=local_only, in_home=in_home)      # in_home: Home Assistant is the login
 
     # ---------- live state ----------
     @app.get("/api/state")
@@ -351,8 +372,14 @@ def create_app(engine):
     # ---------- Remote ID receivers post here ----------
     @app.post("/api/remoteid")
     async def remoteid(request: Request):
+        u = user_of(request)
+        if not rid_key(request) and (not u or RANK[u["role"]] < RANK["operator"]): raise HTTPException(403, "a receiver's key, or the operator role, is required")      # made-up signals make alerts
         if engine.rid is None: raise HTTPException(400, "remote_id not configured in the site file")
-        m = await request.json(); n = sum(engine.rid.ingest(x) for x in (m if isinstance(m, list) else [m]))
+        try: m = await request.json()
+        except ValueError: raise HTTPException(400, "not JSON")
+        m = m if isinstance(m, list) else [m]
+        if len(m) > 1000 or not all(isinstance(x, dict) for x in m): raise HTTPException(400, "send up to 1000 messages, each an object")
+        n = sum(engine.rid.ingest(x) for x in m)
         return {"accepted": n}
 
     # ---------- detections for other systems (schema mainship.detection/1, docs/INTEGRATION.md) ----------
@@ -361,7 +388,7 @@ def create_app(engine):
         return JSONResponse(dict(schema="mainship.detection/1", records=engine.outputs.latest, outputs=engine.outputs.status()))
     @app.websocket("/ws/detections")
     async def ws_detections(sock: WebSocket):
-        if (local_only and not local(sock)) or (auth is not None and not user_of(sock) and not key_ok(sock)): await sock.close(code=4401); return
+        if foreign(sock) or (local_only and not local(sock)) or (auth is not None and not user_of(sock) and not key_ok(sock)): await sock.close(code=4401); return
         await sock.accept(); seen = None
         try:
             while True:
@@ -372,7 +399,7 @@ def create_app(engine):
 
     @app.websocket("/ws")
     async def ws(sock: WebSocket):
-        if (local_only and not local(sock)) or (auth is not None and not user_of(sock)): await sock.close(code=4401); return
+        if foreign(sock) or (local_only and not local(sock)) or (auth is not None and not user_of(sock)): await sock.close(code=4401); return
         await sock.accept()
         try:
             while True:

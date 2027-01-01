@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Security:** a view-only login could send drone ID signals to `/api/remoteid`. It now needs the receiver's key, or the operator role. Update if you give people view-only logins.
+- **Security:** other web pages can't frame the console, change its settings or read its live connection. Requests over 2 MB are refused.
+
 - **Slow computers:** the console now says when the computer can't look often enough at its cameras, and what to do about it. Alerts there also stay open between looks
   instead of closing after 8 seconds. Big cameras (4K, 30 pictures a second) take less of the processor.
 - A camera that freezes or drops now shows "no signal" at once, also while a slow computer is busy with another camera. The box in the live picture is no longer drawn beside
