@@ -18,14 +18,16 @@ drops the oldest record and counts it. A record for an object is sent at most ev
 when its alert opens, changes status or gets an operator's decision.
 
 A webhook or Milestone server that doesn't answer misses ordinary records, but never an alert: those are kept for a day and sent,
-with their own time, as soon as it answers again. MQTT keeps them by itself. TAK (CoT over UDP) has no answer to wait for.
+with their own time, as soon as it answers again, also after a restart or a power cut. MQTT keeps them by itself. TAK (CoT over UDP) has no answer to wait for.
 
 mainship only detects and reports. A record says what the cameras saw; it is not a decision about what the object is
 for, and the CoT affiliation is always 'unknown' ('u'), never hostile.
 """
-import http.client, json, queue, re, socket, threading, time, urllib.request
+import http.client, json, os, queue, re, socket, threading, time, urllib.request, zlib
 from datetime import datetime, timezone
 from xml.sax.saxutils import quoteattr
+
+from . import keep
 
 SCHEMA = "mainship.detection/1"
 DEFAULT_INTERVAL_S = 1.0
@@ -101,7 +103,7 @@ class Sink(threading.Thread):
     KEEP = False; KEEP_S, KEEP_MAX, WAIT_S = 86400.0, 500, (2.0, 60.0)         # keep undelivered alerts? how long, how many, and the first and longest wait between tries
     def __init__(self, cfg):
         super().__init__(daemon=True)
-        self.held = {}; self.lock = threading.Lock(); self.wait = self.WAIT_S[0]; self.again = 0.0
+        self.held = {}; self.file = None; self.lock = threading.Lock(); self.wait = self.WAIT_S[0]; self.again = 0.0
         self.cfg = cfg; self.q = queue.Queue(maxsize=int(cfg.get("queue", 1000)))
         self.stats = dict(sent=0, dropped=0, errors=0, last_error=None); self.stop = False
     def put(self, recs):
@@ -120,6 +122,23 @@ class Sink(threading.Thread):
                 if self._out(recs): self.again = 0.0                          # it answers again: no need to wait
                 else: self._hold(recs)
             if self.held and time.monotonic() >= self.again: self._catch_up()
+    def remember(self, path):
+        """Keep the alerts that wait in this file too, and take up the ones a restart left behind."""
+        self.file = path
+        try:
+            for at, r in json.load(open(path, encoding="utf-8")):
+                a = r["alert"]; self.held[(a["id"], a.get("status"), a.get("decision"))] = (float(at), r)
+            self.stats["waiting"] = len(self.held)
+        except FileNotFoundError: pass
+        except Exception: self.held = {}                                       # ruined file: start with none
+    def _save(self):
+        """Called with the lock held, only when something joined or left."""
+        self.stats["waiting"] = len(self.held)
+        if self.file is None: return
+        try:
+            if self.held: keep.write(self.file, json.dumps(list(self.held.values())), private=True)
+            elif os.path.exists(self.file): os.remove(self.file)
+        except OSError: pass                                                   # a full disk: they are still in memory
     def _out(self, recs):
         try: self.send(recs); self.stats["sent"] += len(recs)
         except Exception as e:     # an output that is down must never stop detection
@@ -130,24 +149,28 @@ class Sink(threading.Thread):
         """Somebody said "not a drone" before the alert got through: nobody else needs to be woken for it."""
         ids = {r["alert"]["id"] for r in recs if (r.get("alert") or {}).get("decision") == "dismiss"}
         if ids:
-            with self.lock: self.held = {k: v for k, v in self.held.items() if k[0] not in ids}
+            with self.lock:
+                left = {k: v for k, v in self.held.items() if k[0] not in ids}
+                if len(left) < len(self.held): self.held = left; self._save()
     def _hold(self, recs):
         if not self.KEEP: return
         with self.lock:
+            had = len(self.held)
             for r in recs:
                 a = r.get("alert")
-                if a and not r.get("test"): self.held.setdefault((a["id"], a.get("status"), a.get("decision")), (time.monotonic(), r))      # the first of each: it has the time it happened
+                if a and not r.get("test"): self.held.setdefault((a["id"], a.get("status"), a.get("decision")), (time.time(), r))      # the first of each: it has the time it happened
+            if len(self.held) == had: return
             while len(self.held) > self.KEEP_MAX: self.held.pop(next(iter(self.held)))
-            self.stats["waiting"] = len(self.held)
+            self._save()
     def _catch_up(self):
-        now = time.monotonic()
+        now = time.monotonic(); wall = time.time()
         with self.lock:
-            self.held = {k: v for k, v in self.held.items() if now - v[0] < self.KEEP_S}; todo = list(self.held.items())[:20]
+            self.held = {k: v for k, v in self.held.items() if wall - v[0] < self.KEEP_S}; todo = list(self.held.items())[:20]
         if todo and not self._out([v[1] for _, v in todo]): self.again = now + self.wait; self.wait = min(self.wait * 2, self.WAIT_S[1]); return
         self.wait = self.WAIT_S[0]; self.again = 0.0
         with self.lock:
             for k, _ in todo: self.held.pop(k, None)
-            self.stats["waiting"] = len(self.held)
+            self._save()
     def close(self): pass
 
 
@@ -289,7 +312,7 @@ def check_cfg(o):
 
 class Outputs:
     """All of a site's outputs. publish(state) once per engine cycle; it decides which records are due."""
-    def __init__(self, cfgs, geo=None, sinks=None, site_name=None, cameras=None):
+    def __init__(self, cfgs, geo=None, sinks=None, site_name=None, cameras=None, folder=None):
         self.geo = geo; self.sinks = sinks if sinks is not None else []
         for c in cfgs or []:
             bad = check_cfg(c)
@@ -302,11 +325,13 @@ class Outputs:
             s.only_confirmed = bool(c.get("only_confirmed", c["kind"] in ("cot", "sapient")))
             self.sinks.append((s, float(c.get("interval_s", DEFAULT_INTERVAL_S))))
         for s, _ in self.sinks:
+            if folder and getattr(s, "KEEP", False):
+                where = json.dumps([s.kind, s.cfg.get("url"), s.cfg.get("host"), s.cfg.get("port")]); s.remember(os.path.join(folder, f".waiting-{s.kind}-{zlib.crc32(where.encode()):08x}.json"))      # one file for each place, so a changed address never gets another's alerts
             if not s.is_alive(): s.start()
         self.last = {}          # (sink index, target id) -> (wall time sent, alert status)
         self.latest = []        # newest records, for GET /api/detections
     def publish(self, state, wall=None):
-        wall = time.time() if wall is None else wall
+        tick = time.monotonic() if wall is None else wall; wall = time.time() if wall is None else wall      # tick: how long since the last one, also when somebody sets the clock
         recs = records(state, self.geo, wall); self.latest = recs
         for i, (s, every) in enumerate(self.sinks):
             if getattr(s, "wants_every_cycle", False):          # video metadata: every object, every cycle
@@ -316,10 +341,10 @@ class Outputs:
                 if getattr(s, "only_confirmed", False) and not (r["confirmed"] or r["alert"]): continue
                 key = (i, r["target_id"]); al = r["alert"] or {}; st = (al.get("status"), al.get("decision"))
                 prev = self.last.get(key)
-                if prev is None or wall - prev[0] >= every or prev[1] != st:
-                    due.append(r); self.last[key] = (wall, st)
+                if prev is None or tick - prev[0] >= every or prev[1] != st:
+                    due.append(r); self.last[key] = (tick, st)
             s.put(due)
-        if len(self.last) > 10000: self.last = {k: v for k, v in self.last.items() if wall - v[0] < 600}
+        if len(self.last) > 10000: self.last = {k: v for k, v in self.last.items() if tick - v[0] < 600}
         return recs
     def status(self):
         return [dict(kind=getattr(s, "kind", type(s).__name__.replace("Sink", "").lower()), **s.stats) for s, _ in self.sinks]

@@ -187,3 +187,31 @@ def test_alerts_survive_a_full_queue():
     k = Flaky(); k.q.maxsize = 1
     k.put([dict(target_id=1, alert=dict(id=9, status="open"))]); k.put([dict(target_id=2, alert=None)]); k.put([dict(target_id=3, alert=None)])
     assert list(k.held) == [(9, "open", None)]
+
+def _hook(up):
+    got = []
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            b = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if up[0]: got.extend(b)
+            self.send_response(204 if up[0] else 503); self.end_headers()
+        def log_message(self, *a): pass
+    srv = HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start(); return srv, got
+
+def test_a_waiting_alert_survives_a_restart(tmp_path):
+    up = [False]; srv, got = _hook(up); cfg = [dict(kind="webhook", url=f"http://127.0.0.1:{srv.server_port}/in")]
+    out = Outputs(cfg, SITE, folder=str(tmp_path)); out.publish(state(target(alert=dict(id=4, status="open"))))
+    assert _wait(lambda: out.status()[0].get("waiting") == 1); f, = tmp_path.glob(".waiting-*.json"); out.close(); del out         # the power goes
+    other = Outputs([dict(kind="webhook", url=f"http://127.0.0.1:{srv.server_port}/elsewhere")], SITE, folder=str(tmp_path))
+    assert not other.sinks[0][0].held; other.close()                                # a changed address doesn't get another one's alerts
+    up[0] = True; again = Outputs(cfg, SITE, folder=str(tmp_path)); assert _wait(lambda: got) and [r["alert"]["id"] for r in got] == [4]
+    assert _wait(lambda: not f.exists()); again.close(); srv.shutdown()
+
+def test_a_ruined_waiting_file_stops_nothing(tmp_path):
+    k = Flaky(); p = tmp_path / "w.json"
+    for bad in ('[[1, {"al', '[[1, {"alert": null}]]', "7"): p.write_text(bad); k.remember(str(p)); assert k.held == {}
+
+def test_setting_the_clock_back_does_not_silence_the_outputs(monkeypatch):
+    k = Flaky(); k.up = True; out = Outputs([], SITE, sinks=[(k, 0.1)]); real = time.time
+    out.publish(state(target())); monkeypatch.setattr("mainship.outputs.time.time", lambda: real() - 3600); time.sleep(0.2)
+    out.publish(state(target())); assert _wait(lambda: len(k.got) == 2); out.close()

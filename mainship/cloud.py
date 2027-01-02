@@ -100,7 +100,7 @@ class Cloud:
             if at is None or now - at > KEEP_S or r["sig"] == sig: continue
             first = r["sig"] is None or json.loads(r["sig"])[0] != r["opened_at"]            # the second: an older database's alert with this number
             pic = self._picture(r["id"]) if first and self.cfg.get("pictures") else None
-            if first and self.cfg.get("pictures") and pic is None and now - at < 3 and r["status"] == "open": continue      # its picture is being saved: next look
+            if first and self.cfg.get("pictures") and pic is None and 0 <= now - at < 3 and r["status"] == "open": continue      # its picture is being saved: next look
             m = dict(ref=f"{r['id']}-{r['opened_at']}", opened_at=at, closed_at=epoch(r["closed_at"]), label=r["label"], status=r["status"], decision=r["decision"],
                      cameras=names, confidence=r["type_conf"], test=not self._live(names))
             if pic: m["picture"] = pic

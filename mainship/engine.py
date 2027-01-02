@@ -318,7 +318,7 @@ class Engine:
         self.fuser = Fuser(self.cams); self.alerts = AlertManager(self.store)
         self.state = {}; self.lock = threading.Lock(); self.stop = False; self.analyses = {}; self.air = []; self.rids = []
         self.outputs = Outputs(cfg.get("outputs"), self.geo, site_name=self.site.get("name"),
-                               cameras=[c["id"] for c in cfg.get("cameras", [])])   # MQTT, webhook, CoT/TAK, VMS, SAPIENT (mainship/outputs.py)
+                               cameras=[c["id"] for c in cfg.get("cameras", [])], folder=self.dir)   # MQTT, webhook, CoT/TAK, VMS, SAPIENT (mainship/outputs.py)
         self.cloud = Cloud(self)                                                 # phone alerts through mainship.co, off without a key (mainship/cloud.py)
         self.home = Home(self)                                                   # a "Drone" sensor in Home Assistant, off until a broker is set (mainship/home.py)
         self.frigate = Frigate(self)                                             # its cameras, and drones on its timeline, off until its address is set (mainship/frigate.py)

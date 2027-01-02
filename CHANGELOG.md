@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **An alert isn't lost when the other system is down.** If Milestone or your webhook doesn't answer, mainship keeps the alert for a day and sends it, with its own time, when it
-  answers again. If somebody says "not a drone" first, nobody else is woken. The console also stops calling a system "down" once it works again.
+  answers again, also after a restart or a power cut. If somebody says "not a drone" first, nobody else is woken. The console also stops calling a system "down" once it works again.
 - **See it work before you own a camera.** On the empty screen, press "Or see it on a sample first": a short film of a real drone plays as if it were a camera, and mainship
   finds it. Sample alerts never ring your phone, and never count in reports.
 - **A new main screen.** One line says what is happening and one button says what to do next. The picture comes first, and the log is in plain words. Keys: Y, N, D, M, 1 to 9, H.
@@ -12,6 +12,7 @@
   isn't sure where the drone is in the live picture, it draws no box instead of a wrong one.
 - **Security:** a power cut at the wrong moment could leave the login secret empty, and logins signed with an empty secret can be forged. An empty or short secret is now
   replaced, and everybody signs in again. Taking away somebody's role works at once, not at their next sign-in.
+- Setting the computer's clock back no longer quiets the other systems or stretches a login lock-out.
 - Settings files survive a power cut: there is never half a file. A ruined calibration file no longer stops the start.
 - **mainship never goes blind without saying so.** One error in the detector or the log could end the watching while the console still said "live". Now it carries on after an
   error, and the console, `/healthz` and your phone say when a camera isn't really being watched.

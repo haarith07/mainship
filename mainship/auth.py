@@ -41,10 +41,10 @@ class RateLimit:
         self.max, self.window, self.lock = max_fails, window, lock
         self.fails = defaultdict(deque); self.until = {}; self.mu = threading.Lock()
     def locked(self, key, now=None):
-        now = time.time() if now is None else now
+        now = time.monotonic() if now is None else now
         with self.mu: return self.until.get(key, 0) > now
     def fail(self, key, now=None):
-        now = time.time() if now is None else now
+        now = time.monotonic() if now is None else now
         with self.mu:
             q = self.fails[key]; q.append(now)
             while q and q[0] < now - self.window: q.popleft()
