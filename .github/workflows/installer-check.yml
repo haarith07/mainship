@@ -18,3 +18,12 @@ jobs:
         with:
           python-version: "3.12"
       - run: python .github/first_install.py ../installed
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $s = (Get-Content install/get.ps1 -Raw) -replace '4599e5fc', '00000000'
+          git archive --prefix=mainship-main/ -o "$env:RUNNER_TEMP/m.zip" HEAD
+          Start-Process python -ArgumentList '-m','http.server','8098','--bind','127.0.0.1','-d',$env:RUNNER_TEMP; Start-Sleep 3
+          $env:MAINSHIP_SRC = 'http://127.0.0.1:8098/m.zip'; $env:MAINSHIP_DIR = "$env:RUNNER_TEMP\bad"; $env:MAINSHIP_NO_START = '1'
+          $o = Invoke-Expression $s 6>&1 | Out-String; $o
+          if ($o -notmatch 'thrown away' -or (Test-Path "$env:MAINSHIP_DIR\.run\bin\uv.exe")) { throw 'a changed uv was accepted' }
