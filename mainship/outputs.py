@@ -259,20 +259,21 @@ class MilestoneSink(Sink):
     """Milestone XProtect: one analytics event per camera when an alert opens, so XProtect can raise an alarm on that camera.
     `cameras` maps mainship camera ids to XProtect cameras. Port 9090 must be enabled in the Management Client
     (Tools > Options > Analytics Events) and should only accept mainship's address: it has no login."""
-    KEEP = True
+    KEEP = True; RETRY_S = 120.0           # an event XProtect couldn't place goes in its log each time: not too often
     def __init__(self, cfg, conn=None):
         super().__init__(cfg)
         self.host, self.port = cfg.get("host", "localhost"), int(cfg.get("port", 9090))
         self.conn = conn or (lambda: http.client.HTTPConnection(self.host, self.port, timeout=float(cfg.get("timeout_s", 5))))
-        self.done = set(); self.stats["events"] = 0
+        self.done = set(); self.later = {}; self.stats["events"] = 0      # later: events XProtect took but couldn't place, and when to try them again
     def send(self, recs):
-        cams = self.cfg.get("cameras") or {}
+        cams = self.cfg.get("cameras") or {}; lost = None
         for r in recs:
             a = r.get("alert") or {}
             if a.get("status") != "open" or a.get("decision") == "dismiss": continue
             for cam in r.get("cameras", []):
                 key = (a["id"], cam)
                 if key in self.done: continue
+                if key in self.later and time.monotonic() < self.later[key][0]: lost = lost or self.later[key][1]; continue
                 src = cams.get(cam, self.cfg.get("source"))
                 if src is None:
                     self.stats["last_error"] = f"camera {cam} is not in the milestone output's `cameras` map"; self.done.add(key); continue
@@ -282,10 +283,17 @@ class MilestoneSink(Sink):
                     c.request("POST", "/", body, {"Content-Type": "text/xml", "Content-Length": str(len(body))})
                     resp = c.getresponse(); text = resp.read().decode("utf-8", "replace").strip()
                 finally: c.close()
+                if resp.status == 403: raise RuntimeError("XProtect refused this computer (403). Allow its address in Tools > Options > Analytics Events")
                 if resp.status != 200: raise RuntimeError(f"XProtect answered {resp.status}: {text[:150]}")
-                if text: self.stats["last_error"] = f"XProtect: {text[:150]}"      # e.g. "Warning: Device not known"
-                self.done.add(key); self.stats["events"] += 1
+                # "200 OK" with one of these two warnings means no alarm can come of it (Milestone's protocol page): not delivered. Keep it until the set-up is put right
+                why = (f"XProtect doesn't know the camera '{src}' ({cam})" if "device not known" in text.lower() else
+                       f"XProtect has no analytics event named '{self.cfg.get('message', 'mainship drone alert')}'" if "message not known" in text.lower() else None)
+                if why: why += ", so no alarm was raised. Trying again"; lost = lost or why; self.later[key] = (time.monotonic() + self.RETRY_S, why); continue
+                if text: self.stats["last_error"] = f"XProtect: {text[:150]}"
+                self.later.pop(key, None); self.done.add(key); self.stats["events"] += 1
         if len(self.done) > 20000: self.done.clear()
+        if len(self.later) > 2000: self.later.clear()
+        if lost: raise RuntimeError(lost)                                     # held like an alert that couldn't be sent, the others went out
 
 
 def _onvif(cfg, **kw):

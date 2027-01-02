@@ -66,10 +66,27 @@ def test_milestone_sends_once_per_alert_and_camera():
     assert b"<Name>10.0.0.5</Name>" in _Rec.got[0][2] and b"<Name>10.0.0.6</Name>" in _Rec.got[1][2]
     _Rec.reply = b"Warning: Device not known"
     [r2] = records(state(target(8, alert=dict(OPEN, id=4))), SITE)
-    s.send([r2]); assert "Device not known" in s.stats["last_error"]
+    with pytest.raises(RuntimeError, match="doesn't know the camera '10.0.0.5'"): s.send([r2])
     [r3] = records(state(target(9, alert=dict(OPEN, id=5, decision="dismiss"))), SITE)
     n = len(_Rec.got); s.send([r3]); assert len(_Rec.got) == n                 # dismissed by an operator: nothing to alarm
     srv.shutdown()
+
+
+def test_milestone_keeps_an_alert_xprotect_could_not_place():
+    """XProtect says 200 OK with a warning when no alarm can come of an event. It must not count as delivered (found 2 Jan 2027)."""
+    srv = HTTPServer(("127.0.0.1", 0), _Rec); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    _Rec.got = []; _Rec.reply = b"Warning: Event message not known"
+    s = MilestoneSink(dict(host="127.0.0.1", port=srv.server_port, cameras={"north": "10.0.0.5", "east": "10.0.0.6"})); s.RETRY_S = 1.0; s.WAIT_S = (0.2, 0.2); s.wait = 0.2
+    until = lambda f: next((True for _ in range(100) if f() or time.sleep(0.05)), False)
+    s.start(); [r] = records(state(target(alert=OPEN)), SITE)
+    s.put([r]); assert until(lambda: s.stats.get("waiting") == 1)
+    assert "no analytics event named 'mainship drone alert'" in s.stats["last_error"] and s.stats["events"] == 0
+    for _ in range(5): s.put([r]); time.sleep(0.02)
+    assert len(_Rec.got) == 2                                                  # one per camera: not again with every look, XProtect logs each one
+    _Rec.reply = b""                                                           # somebody adds the event in the Management Client
+    assert until(lambda: s.stats["events"] == 2 and s.stats.get("waiting") == 0) and s.stats["last_error"] is None
+    s.put([r]); time.sleep(0.3); assert len(_Rec.got) == 4                     # and then it is over
+    s.stop = True; srv.shutdown()
 
 
 def test_milestone_unmapped_camera_is_reported_not_sent():

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **An alert isn't lost when Milestone XProtect isn't set up right.** XProtect accepts an event it can't match to a camera or an event name, but raises no alarm. mainship used to
+  count that as delivered. Now it says what to correct, keeps the alert for a day and tries again every 2 minutes.
+- **The installer checks what it downloads.** uv, the small tool that brings Python, is now a fixed version with a fixed fingerprint. A damaged or changed file is thrown away.
 - **An alert isn't lost when the other system is down.** If Milestone or your webhook doesn't answer, mainship keeps the alert for a day and sends it, with its own time, when it
   answers again, also after a restart or a power cut. If somebody says "not a drone" first, nobody else is woken. The console also stops calling a system "down" once it works again.
 - **See it work before you own a camera.** On the empty screen, press "Or see it on a sample first": a short film of a real drone plays as if it were a camera, and mainship

@@ -111,7 +111,8 @@ outputs:
 In the XProtect Management Client: turn on **Tools > Options > Analytics Events**, allow **only mainship's address**
 (the port has no login, so anyone who can reach it could send events), then add an Analytics Event named like `message`
 and an alarm definition that uses it. XProtect answers `Warning: Device not known` / `Event message not known` when a
-camera or message does not match; mainship shows that as the output's `last_error`. The XML follows Milestone's
+camera or message does not match, and then raises no alarm. mainship says so in the output's `last_error`, keeps the alert and
+tries again every 2 minutes for a day, so it still arrives once the camera or event is set up. The XML follows Milestone's
 published `AnalyticsEvent.xsd` (tested in `tests/test_vms_sapient.py`).
 
 ### SAPIENT (BSI Flex 335 v2.0)

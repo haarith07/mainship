@@ -20,7 +20,9 @@
     New-Item -ItemType Directory -Force "$dir\.run\bin" | Out-Null; Copy-Item "$new\*" $dir -Recurse -Force
     if (-not (Test-Path "$dir\.run\bin\uv.exe")) {
       $cpu = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
-      Invoke-WebRequest -UseBasicParsing "https://github.com/astral-sh/uv/releases/latest/download/uv-$cpu-pc-windows-msvc.zip" -OutFile "$tmp\uv.zip"
+      Invoke-WebRequest -UseBasicParsing "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-$cpu-pc-windows-msvc.zip" -OutFile "$tmp\uv.zip"
+      $want = if ($cpu -eq 'aarch64') { '8499027486706f43a068b484e8ff22cc2eafe84d9207da46de848832544ff404' } else { '4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f' }      # the fingerprints of uv 0.14.0, checked against its makers' signature. Not Get-FileHash: some computers can't load it
+      if ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes("$tmp\uv.zip"))).Replace('-', '') -ne $want) { throw 'A download was damaged or changed, so it was thrown away.' }
       [IO.Compression.ZipFile]::ExtractToDirectory("$tmp\uv.zip", "$tmp\uv"); Copy-Item (Get-ChildItem "$tmp\uv" -Recurse -Filter uv.exe | Select-Object -First 1).FullName "$dir\.run\bin\uv.exe"
     }
   } catch { Write-Host "It could not be downloaded: $($_.Exception.Message)`nCheck the internet connection and run it again."; return }
