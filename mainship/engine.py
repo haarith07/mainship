@@ -1,5 +1,5 @@
 """The running system: one worker thread per camera + a fusion loop."""
-import os, threading, time
+import traceback, os, threading, time
 import numpy as np, cv2, yaml
 from .geometry import Camera, ray_angles
 from .detect import MotionDetector
@@ -104,6 +104,7 @@ def make_detector(cfg):
     return MotionDetector(**{k: v for k, v in cfg.items() if k in ("min_area", "max_area", "warmup", "thresh")})
 
 BEHIND_S = 3.0; STALE_S = 2.0
+STUCK_S = 60.0          # no finished look for this long, with pictures coming in: the detector hangs
 
 class CameraWorker(threading.Thread):
     def __init__(self, cam, source, det_cfg, clock, loop=False, every=1, speed=1.0):
@@ -116,6 +117,25 @@ class CameraWorker(threading.Thread):
         self.status = dict(state="starting", fps=0.0, dets=0); self.stop = False; self.t = 0.0; self.ring = None; self.light = light.Light(); self.looked = (0.0, None)      # ring: the last seconds, for an alert's clip; looked: the picture the last look was at
         self._snug = det_cfg.get("kind") == "rfdetr"; self._marks = {}
 
+    trouble = None; fails = 0; beat = None                     # what is wrong with the detector, in words; errors in a row; when it last finished a look
+    def _is(self, state):
+        """The one place that says how this camera is doing. A picture is not enough: with the detector down nobody is watching, so it must never read "live"."""
+        if self.trouble is None and state == "live" and self.beat and time.monotonic() - self.beat > max(STUCK_S, 10 * (self.status.get("look_s") or 0)): self.trouble = "the detector has stopped answering: restart mainship"
+        if self.trouble: self.status.update(state="error", why=self.trouble)
+        else:
+            if self.status.get("state") == "error": self.status.pop("why", None)
+            self.status["state"] = state
+    def _stumbled(self, e):
+        """One bad look must never end the watching. Three in a row and the console says this camera isn't being watched, until a look works again."""
+        self.fails += 1; self.beat = time.monotonic(); text = "the graphics card is out of memory" if "out of memory" in str(e).lower() else f"the detector keeps failing ({type(e).__name__})"
+        if self.fails in (1, 3) or self.fails % 500 == 0: print(f"{time.strftime('%H:%M:%S')} camera {self.cam.id}: look failed, {type(e).__name__}: {e}", flush=True)
+        if self.fails >= 3: self.trouble = text + ", trying again"; self._is("error")
+        with self.lock: self.snapshot = {}
+        time.sleep(min(5.0, 0.2 * self.fails))
+    def _worked(self):
+        if self.trouble: print(f"{time.strftime('%H:%M:%S')} camera {self.cam.id}: watching again", flush=True)
+        self.fails = 0; self.trouble = None; self.beat = time.monotonic()
+
     def run(self):
         self.source = normalise(self.source)
         try: det = make_detector(self.det_cfg)
@@ -123,8 +143,9 @@ class CameraWorker(threading.Thread):
             gone = isinstance(e, FileNotFoundError); self.status.update(state="error", why="model file missing" if gone else "the detector did not start")
             print(f"camera {self.cam.id} is NOT being watched: " + (f"no model at {self.det_cfg.get('det')} (get it with: python tools/get_model.py)" if gone else f"{type(e).__name__}: {e}"), flush=True); return
         self._n = 0; self._tp = time.monotonic(); self._last_prev = 0
-        if is_live(self.source): self._run_live(det)
-        else: self._run_file(det)
+        try: self._run_live(det) if is_live(self.source) else self._run_file(det)
+        except Exception as e:                                 # nothing above caught it: say so, the picture thread would go on showing "live"
+            traceback.print_exc(); self.trouble = f"this camera's detector stopped ({type(e).__name__}): restart mainship"; self._is("error")
 
     def _run_live(self, det):
         """Newest frame only; a lost camera is retried for as long as mainship runs."""
@@ -136,29 +157,32 @@ class CameraWorker(threading.Thread):
                 if src.state != "live": print(f"{time.strftime('%H:%M:%S')} camera {self.cam.id}: no signal, trying again until it is back", flush=True)
                 elif said is not None: print(f"{time.strftime('%H:%M:%S')} camera {self.cam.id}: back", flush=True)
                 said = src.state
-            self.status.update(state=src.state, reconnects=src.reconnects)
+            self._is(src.state); self.status["reconnects"] = src.reconnects
             if got is None:
-                self.t = time.monotonic()                      # keep the clock moving so old tracks expire
+                self.t = time.monotonic(); self.beat = self.beat and self.t       # keep the clock moving so old tracks expire
                 if src.state != "live": self.status.update(fps=0.0, dets=0)
                 with self.lock: self.snapshot = {}
                 continue
             if n: self.status["skipped"] = self.status.get("skipped", 0) + got[0] - n - 1
             began = time.monotonic(); n, t, frame = got; self.t = t                      # t = when the frame arrived, not when we got round to it
-            if look is None: self._process(det(frame), frame, t)
-            else:
-                look.watch(frame); self.still.watch(t, frame); near = self._followed(t)
-                if not look.due(t, near):
-                    self.last_frame = frame; self.status["dark"] = self.light.look(t, frame)                    # nothing moves, nothing followed: leave the detector to others
-                    self.status["delay_s"] = 0.0; continue
-                looked = []
-                def latest():
-                    nonlocal n, t, frame
-                    new = src.read(after=n, timeout=0)
-                    if new is not None: self.status["skipped"] = self.status.get("skipped", 0) + new[0] - n - 1; n, t, frame = new; look.watch(frame)
-                    parts = look.pick(t, self._followed(t)); looked.append(len(parts)); return frame, parts
-                dets = det(frame, weight=3.0 if near else 1.0 if look.moving else 0.2, latest=latest); self.t = t; look.took(det.took, looked[0])
-                self._process(dets, frame, t)
-            self.status["delay_s"] = round(time.monotonic() - t, 2); self._pace(time.monotonic() - began)
+            try:
+                if look is None: self._process(det(frame), frame, t)
+                else:
+                    look.watch(frame); self.still.watch(t, frame); near = self._followed(t)
+                    if not look.due(t, near):
+                        self.last_frame = frame; self.status["dark"] = self.light.look(t, frame)                    # nothing moves, nothing followed: leave the detector to others
+                        self.status["delay_s"] = 0.0; self.beat = time.monotonic(); continue
+                    looked = []
+                    def latest():
+                        nonlocal n, t, frame
+                        new = src.read(after=n, timeout=0)
+                        if new is not None: self.status["skipped"] = self.status.get("skipped", 0) + new[0] - n - 1; n, t, frame = new; look.watch(frame)
+                        parts = look.pick(t, self._followed(t)); looked.append(len(parts)); return frame, parts
+                    dets = det(frame, weight=3.0 if near else 1.0 if look.moving else 0.2, latest=latest); self.t = t; look.took(det.took, looked[0])
+                    self._process(dets, frame, t)
+                self.status["delay_s"] = round(time.monotonic() - t, 2); self._pace(time.monotonic() - began)
+                self._worked()
+            except Exception as e: self._stumbled(e)
         src.close()
 
     def _pace(self, took):
@@ -200,7 +224,8 @@ class CameraWorker(threading.Thread):
                 t = offset + i / fps if self.clock == "video" else time.monotonic()
                 self.t = t
                 if (i - 1) % self.every: continue
-                self._process(det(frame), frame, t)
+                try: self._process(det(frame), frame, t); self._worked(); self._is("live")
+                except Exception as e: self._stumbled(e)
             cap.release()
             if not self.loop: self.status["state"] = "ended"; break
             offset = self.t + 2.0; self.tracker = Tracker(); self.still = Still(); self.fixed = {}
@@ -241,12 +266,13 @@ class CameraWorker(threading.Thread):
         """The console's live picture: drawn from the camera itself, so it stays smooth however slow the detector is."""
         n = 0
         while not self.stop:
-            got = src.read(after=n, timeout=1.0); self.status["state"] = src.state       # here too: the detector's thread can be busy for many seconds on a slow computer
+            got = src.read(after=n, timeout=1.0); self._is(src.state)       # here too: the detector's thread can be busy for many seconds on a slow computer
             if got is None: continue
             n = got[0]
             if self.ring is not None: self.ring.add(got[1], got[2])
             with self.lock: snap = dict(self.snapshot)
-            self._preview(got[2], snap)
+            try: self._preview(got[2], snap)
+            except Exception as e: print(f"camera {self.cam.id}: picture not drawn, {type(e).__name__}", flush=True); time.sleep(1)
             time.sleep(0.08 if time.monotonic() - self.watched < 3 else 0.5)
 
     def _where(self, tid, d, frame, seen=None):
@@ -283,7 +309,7 @@ class Engine:
         self.cams, self.cal_path = load_cameras(cfg, self.dir)
         self._t = 0.0; self.geo, self.flights, self.rid = make_feeds(cfg, self.dir, lambda: self._t)
         self.proof = Proof(cfg.get("proof"), self.dir, cfg.get("phone"))
-        self.store = Store(find_db(cfg.get("db", "mainship.db"), self.dir))
+        self.store = Store(find_db(cfg.get("db", "mainship.db"), self.dir), heal=True)
         self.workers = [self._worker(cam, c) for cam, c in zip(self.cams, cfg["cameras"])]
         self.fuser = Fuser(self.cams); self.alerts = AlertManager(self.store)
         self.state = {}; self.lock = threading.Lock(); self.stop = False; self.analyses = {}; self.air = []; self.rids = []
@@ -339,32 +365,67 @@ class Engine:
         try: make_detector(d)
         except Exception: pass                                  # the camera's own thread says what is wrong, on screen
 
+    trouble = {}; beat = None; fails = 0; counted = 0.0; mended = 0.0
     def _loop(self):
-        counted = time.monotonic()
+        """Never ends because of an error. An alert program that has quietly died looks exactly like a quiet sky, so whatever fails is said on the console."""
+        self.trouble = {}; self.counted = time.monotonic()
+        if getattr(self.store, "put_aside", None): self._hurt("log", f"The log could not be read and was put aside ({os.path.basename(self.store.put_aside)}). A new one was started.", tell=False)
         while not self.stop:
             time.sleep(0.2)
-            if time.monotonic() - counted >= 60:                # hours watched, a minute at a time; more than 2 min late = the computer slept, not watched
-                gone, counted = time.monotonic() - counted, time.monotonic()
-                self.store.watched([w.cam.id for w in self.workers if is_live(w.source) and w.status.get("state") == "live"], gone if gone < 120 else 60)
-            t = max((w.t for w in self.workers), default=time.monotonic())      # no camera left: the clock still runs, so old objects go
-            cam_tracks, analyses = {}, {}
-            for w in self.workers:
-                with w.lock: snap = dict(w.snapshot)
-                cam_tracks[w.cam.id] = {}
-                for tid, (lt, d, a, _) in snap.items():
-                    if a["n"] < 3 or t - lt > max(0.5, 2.5 * w.tracker.interval): continue   # slow computer: frames come further apart
-                    cam_tracks[w.cam.id][tid] = (lt, d); analyses[(w.cam.id, tid)] = a
-            self._t = t
-            self.fuser.update(t, cam_tracks); self.analyses = analyses
-            self.air, self.rids = feeds.annotate(self.fuser.targets, t, self.fuser.cams, self.flights, self.rid)
-            self.alerts.patience = self._patience(); self.alerts.update(t, self.fuser.targets, analyses); self._prove(t)
-            for T in self.fuser.targets.values():
-                if T.hist and T.hist[-1][0] == t: self.store.point(T.id, t, T.hist[-1][1])
-            hot = {k for T in self.fuser.targets.values() if self.alerts.alerts.get(self.alerts.by_target.get(T.id), {}).get("status") == "open" for k in T.current}
-            for w in self.workers: w.alerting = {tid for cam, tid in hot if cam == w.cam.id}
-            st = self._state(t, cam_tracks); st["outputs"] = self.outputs.status(); st["phone"] = self.proof.phone.status(); st["proof"] = self.proof.on
-            with self.lock: self.state = st
-            self.outputs.publish(st)
+            try: self._turn(); self.fails = 0; self.beat = time.monotonic(); self._well("loop")
+            except Exception as e:
+                self.fails += 1
+                if self.fails in (1, 5) or self.fails % 1500 == 0: traceback.print_exc()
+                if self.fails == 5: self._hurt("loop", f"Alerts are not working ({type(e).__name__}). Restart mainship.")
+                if self.fails % 25 == 0: self.fuser = Fuser(self.cams)      # start the tracking afresh: one impossible object must not block everything after it
+    def _hurt(self, k, text, tell=True):
+        if self.trouble.get(k) == text: return
+        self.trouble = {**self.trouble, k: text}; print(f"{time.strftime('%H:%M:%S')} {text}", flush=True)
+        if tell: self._try("phone", lambda: self.proof.phone.tell("", "Mainship needs you: " + text.rstrip("."), alert=False))
+    def _well(self, k):
+        if k in self.trouble: self.trouble = {a: b for a, b in self.trouble.items() if a != k}
+    def _try(self, k, f):
+        """The steps the alerts can do without: an error there costs that step, not the alert."""
+        try: f(); self._well(k)
+        except Exception as e:
+            if k not in self.trouble: traceback.print_exc()
+            self.trouble = {**self.trouble, k: f"{k} failed ({type(e).__name__})"}
+    def view(self):
+        """What the console shows: the last state, and what is wrong with mainship itself. Stays honest when the loop hangs."""
+        with self.lock: s = dict(self.state or {})
+        bad = dict(self.trouble)
+        if self.beat and time.monotonic() - self.beat > 15 and "loop" not in bad: bad["loop"] = "Alerts have stopped. Restart mainship."
+        s["trouble"] = [dict(what=k, text=v) for k, v in bad.items()]; return s
+    def _turn(self):
+        if time.monotonic() - self.mended >= 20:
+            self.mended = time.monotonic()
+            if self.store.mend(): self._well("disk"); print(f"{time.strftime('%H:%M:%S')} the disk works again: the log is safely on it", flush=True)
+        if self.store.trouble: self._hurt("disk", self.store.trouble + ". Alerts still work, but the history is lost if mainship closes before there is room.")
+        if time.monotonic() - self.counted >= 60:                # hours watched, a minute at a time; more than 2 min late = the computer slept, not watched
+            gone, self.counted = time.monotonic() - self.counted, time.monotonic()
+            self.store.watched([w.cam.id for w in self.workers if is_live(w.source) and w.status.get("state") == "live"], gone if gone < 120 else 60)
+        t = max((w.t for w in self.workers), default=time.monotonic())      # no camera left: the clock still runs, so old objects go
+        cam_tracks, analyses = {}, {}
+        for w in self.workers:
+            with w.lock: snap = dict(w.snapshot)
+            cam_tracks[w.cam.id] = {}
+            for tid, (lt, d, a, _) in snap.items():
+                if a["n"] < 3 or t - lt > max(0.5, 2.5 * w.tracker.interval): continue   # slow computer: frames come further apart
+                cam_tracks[w.cam.id][tid] = (lt, d); analyses[(w.cam.id, tid)] = a
+        self._t = t
+        self.fuser.update(t, cam_tracks); self.analyses = analyses
+        self._try("aircraft and ID signals", lambda: self._annotate(t))
+        self.alerts.patience = self._patience(); self.alerts.update(t, self.fuser.targets, analyses)
+        self._try("saving pictures", lambda: self._prove(t))
+        for T in self.fuser.targets.values():
+            if T.hist and T.hist[-1][0] == t: self.store.point(T.id, t, T.hist[-1][1])
+        hot = {k for T in self.fuser.targets.values() if self.alerts.alerts.get(self.alerts.by_target.get(T.id), {}).get("status") == "open" for k in T.current}
+        for w in self.workers: w.alerting = {tid for cam, tid in hot if cam == w.cam.id}
+        st = self._state(t, cam_tracks); st["outputs"] = self.outputs.status(); st["phone"] = self.proof.phone.status(); st["proof"] = self.proof.on
+        with self.lock: self.state = st
+        self._try("sending to other systems", lambda: self.outputs.publish(st))
+
+    def _annotate(self, t): self.air, self.rids = feeds.annotate(self.fuser.targets, t, self.fuser.cams, self.flights, self.rid)
 
     def _patience(self):
         """Slow computer: seconds without a look are not seconds without the drone. Three missed looks before it counts as gone, a minute at most."""

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **mainship never goes blind without saying so.** One error in the detector or the log could end the watching while the console still said "live". Now it carries on after an
+  error, and the console, `/healthz` and your phone say when a camera isn't really being watched.
+- **A full or broken disk no longer stops alerts.** The log moves into memory and is written back when there is room. A log a power cut ruined is put aside, never deleted.
 - **A real drone's alert could close by itself.** On fast computers, one badly drawn box looked like beating wings, so the drone was called a bird. Fixed: only a steady beat
   counts now. Once a person confirms a drone, nothing in mainship can overrule them. Please update.
 - **Security:** a view-only login could send drone ID signals to `/api/remoteid`. It now needs the receiver's key, or the operator role. Update if you give people view-only logins.

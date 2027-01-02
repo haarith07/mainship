@@ -64,9 +64,11 @@ class Phone:
     def __init__(self, cfg, send=None):
         self.cfg = cfg if isinstance(cfg, dict) and cfg.get("url") else None; self.last = -1e9; self.error = None; self.sent = 0; self._send = send or self._post
         if self.cfg and not str(self.cfg["url"]).startswith(("https://", "http://")): raise ValueError("phone: url must start with https:// (or http:// for a server on site)")
-    def tell(self, camera, label, picture=None):
-        if not self.cfg or time.monotonic() - self.last < float(self.cfg.get("gap_s", 30)): return False
-        self.last = time.monotonic(); body = f"{label} seen by {camera} at {time.strftime('%H:%M:%S')}. Check the console."
+    def tell(self, camera, label, picture=None, alert=True):
+        """alert=False: news about mainship itself. It always goes, and never holds back the next alert."""
+        if not self.cfg or alert and time.monotonic() - self.last < float(self.cfg.get("gap_s", 30)): return False
+        if alert: self.last = time.monotonic()
+        body = f"{label}{' seen by ' + camera if camera else ''} at {time.strftime('%H:%M:%S')}. Check the console."
         pic = picture if self.cfg.get("picture") else None
         threading.Thread(target=self._try, args=(body, pic), daemon=True).start(); return True
     def _try(self, body, pic):

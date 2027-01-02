@@ -210,7 +210,7 @@ function cards(){
     else if(s==='ok'||s==='dis')h+=`<div class="note">Operator: ${s==='ok'?'confirmed threat':'dismissed'}${t.alert.by?' · '+t.alert.by:''}</div>`;
     h+='</div>'}
   if(nRej)h+=`<div class="empty">+ ${nRej} more rejected (clouds, birds, noise)</div>`;
-  $('cards').innerHTML=tooSlow()+h||`<div class="empty">${!S.cameras.length?'No cameras yet, so nothing is being watched.':S.cameras.some(c=>c.state==='live')?sky():'No camera is live, so nothing is being watched.'}</div>`;
+  $('cards').innerHTML=broken()+tooSlow()+h||`<div class="empty">${!S.cameras.length?'No cameras yet, so nothing is being watched.':S.cameras.some(c=>c.state==='live')?sky():'No camera is live, so nothing is being watched.'}</div>`;
   $('nA').textContent=S.counts.alerts;$('nK').textContent=S.counts.known||0;
   const F=S.feeds||{},fd=F.flight_data,ri=F.remote_id;
   const OUT={mqtt:'MQTT',webhook:'WEBHOOK',jsonl:'LOG',cot:'TAK',milestone:'XPROTECT',onvif:'ONVIF',sapient:'SAPIENT'};
@@ -228,6 +228,8 @@ async function decide(id,d){const r=await fetch(`/api/alerts/${id}/decision`,{me
   if(r.status===401)location.href='/login';log()}
 async function log(){try{const ev=await (await fetch('/api/events?limit=25')).json();
   $('log').innerHTML=ev.map(e=>{const d=JSON.parse(e.data||'{}');return `${(e.at||'').slice(11)}  ${e.kind.replace(/_/g,' ')}${e.alert_id?' #'+e.alert_id:''}${d.decision?' · '+d.decision+' by '+d.operator:''}${d.reason?' · '+d.reason:''}`}).join('<br>')||'—'}catch(e){}}
+// mainship itself has a problem: never hide it behind a quiet sky
+function broken(){return(S.trouble||[]).map(x=>`<div class="card alert"><div class="top"><h3>Mainship needs you</h3></div><div class="note" style="color:var(--ink)">${String(x.text).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')}</div></div>`).join('')}
 // the computer can't look often enough: say it, and what to do about it
 function tooSlow(){const b=S.cameras.filter(c=>c.state==='live'&&c.behind);if(!b.length)return '';const s=Math.round(Math.max(...b.map(c=>c.look_s||0))),n=S.cameras.length;
   return `<div class="empty" style="color:var(--amber)">This computer is too slow for ${n===1?'this camera':n+' cameras'}: about ${s} seconds between looks, so a drone can be missed. ${n===1?'Use a faster computer, best with a graphics card, or a smaller stream from the camera.':'Watch fewer cameras on it, or use a faster computer, best with a graphics card.'}</div>`}

@@ -136,7 +136,8 @@ def create_app(engine):
     def healthz():
         """Liveness for Docker/monitoring: no login, no site details — only whether every camera is delivering frames."""
         bad = [w.cam.id for w in getattr(engine, "workers", []) if w.status.get("state") in ("error", "no signal", "stopped")]
-        return JSONResponse({"ok": not bad, "cameras_down": len(bad)}, status_code=503 if bad else 200)
+        ill = bool(engine.view().get("trouble")) if hasattr(engine, "view") else False      # mainship itself: alerts stopped, the disk full
+        return JSONResponse({"ok": not bad and not ill, "cameras_down": len(bad), **({"trouble": True} if ill else {})}, status_code=503 if bad or ill else 200)
 
     # ---------- pages ----------
     @app.get("/")
@@ -166,7 +167,7 @@ def create_app(engine):
     # ---------- live state ----------
     @app.get("/api/state")
     def state():
-        with engine.lock: return JSONResponse(engine.state)
+        return JSONResponse(engine.view())
     @app.get("/api/alerts")
     def alerts(limit: int = 100):
         pr = getattr(engine, "proof", None); has = lambda a, n: pr is not None and os.path.isfile(pr.path(a, n))
@@ -403,7 +404,7 @@ def create_app(engine):
         await sock.accept()
         try:
             while True:
-                with engine.lock: s = json.dumps(engine.state)
+                s = json.dumps(engine.view())
                 await sock.send_text(s); await asyncio.sleep(0.25)
         except (WebSocketDisconnect, RuntimeError): pass
     return app
