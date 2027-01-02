@@ -1,12 +1,10 @@
 """Whatever breaks, mainship goes on watching or says that it isn't. A program that has quietly died looks exactly like a quiet sky."""
-import os, sqlite3, sys, time, types, numpy as np, pytest, yaml
-sys.path.insert(0, os.path.dirname(__file__))
+import os, sqlite3, time, types, numpy as np, pytest, yaml
 from starlette.testclient import TestClient
 from mainship import engine as E
 from mainship.detect import Detection
 from mainship.server import create_app
 from mainship.store import Store
-from fake_rtsp import RtspCam, h264
 
 def wait(f, s=20):
     end = time.monotonic() + s
@@ -14,6 +12,19 @@ def wait(f, s=20):
         if f(): return True
         time.sleep(0.05)
     return False
+class Cam:
+    """A camera that always works, 10 pictures a second, without needing ffmpeg."""
+    state, reconnects = "live", 0
+    def __init__(self, url): self.t0 = time.monotonic()
+    def start(self): pass
+    def close(self): pass
+    def read(self, after=0, timeout=1.0):
+        end = time.monotonic() + timeout
+        while True:
+            n = int((time.monotonic() - self.t0) * 10) + 1
+            if n > after: return n, time.monotonic(), np.full((180, 320, 3), 120, "uint8")
+            if time.monotonic() >= end: return None
+            time.sleep(0.01)
 class Det:
     """Finds a drone that crosses the picture, until it is told to break."""
     def __init__(self): self.bad = None; self.t0 = time.monotonic(); self.n = 0
@@ -24,10 +35,10 @@ class Det:
         t = time.monotonic() - self.t0; return [Detection(60 + 12 * (t % 40), 100 + 5 * np.sin(t), 40, 20, .9, "drone", .9)]
 @pytest.fixture
 def site(tmp_path, monkeypatch):
-    d = Det(); monkeypatch.setattr(E, "make_detector", lambda cfg: d); cam = RtspCam(h264(None, 4, 10, "320x180", 10), fps=10); p = tmp_path / "site.yaml"
-    p.write_text(yaml.safe_dump(dict(site=dict(name="x", lat=53.0, lon=-2.0, alt=0), db=str(tmp_path / "t.db"), auth=False, local_only=True, cameras=[dict(id="yard", source=cam.url, pos=[0, 0, 5], azimuth=0, elevation=10, hfov=60, width=320, height=180)], detector=dict(kind="x"))))
+    d = Det(); monkeypatch.setattr(E, "make_detector", lambda cfg: d); monkeypatch.setattr(E, "LiveSource", Cam); p = tmp_path / "site.yaml"
+    p.write_text(yaml.safe_dump(dict(site=dict(name="x", lat=53.0, lon=-2.0, alt=0), db=str(tmp_path / "t.db"), auth=False, local_only=True, cameras=[dict(id="yard", source="rtsp://127.0.0.1/yard", pos=[0, 0, 5], azimuth=0, elevation=10, hfov=60, width=320, height=180)], detector=dict(kind="x"))))
     e = E.Engine(str(p)).start(); c = TestClient(create_app(e), client=("127.0.0.1", 5), base_url="http://127.0.0.1"); assert wait(lambda: e.workers[0].status.get("state") == "live" and d.n > 3)
-    yield types.SimpleNamespace(e=e, d=d, w=e.workers[0], c=c, cam=cam); e.stop = True; e.workers[0].stop = True; cam.close()
+    yield types.SimpleNamespace(e=e, d=d, w=e.workers[0], c=c); e.stop = True; e.workers[0].stop = True
 
 def test_a_failing_detector_is_never_shown_as_live_and_comes_back(site):
     site.d.bad = RuntimeError("CUDA out of memory. Tried to allocate 2 GiB"); assert wait(lambda: site.w.status["state"] == "error"); time.sleep(1); s = site.c.get("/api/state").json()["cameras"][0]
