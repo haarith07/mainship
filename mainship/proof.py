@@ -99,7 +99,7 @@ class Proof:
         self.done.add(aid); jpg = None
         if frame is not None:
             ok, b = cv2.imencode(".jpg", draw(frame, box, label.lower()) if box else frame, [cv2.IMWRITE_JPEG_QUALITY, 88]); jpg = b.tobytes() if ok else None
-        self.phone.tell(camera, label, jpg)
+        if camera != "Sample": self.phone.tell(camera, label, jpg)                     # the sample clip (sample.py) never rings a phone
         if not self.on or jpg is None: return
         try:
             os.makedirs(os.path.dirname(self.path(aid, "x")), exist_ok=True)

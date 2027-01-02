@@ -103,3 +103,17 @@ def test_only_admins_remove(tmp_path):
     assert c.delete("/api/setup/cameras/one").status_code == 401
     assert c.post("/api/login", json=dict(username="op", password="long-password-123")).status_code == 200
     assert c.delete("/api/setup/cameras/one").status_code == 403
+
+def test_something_else_where_the_drone_was_gets_no_box():
+    """A slow computer, 2 Jan 2027: the drone had moved on, a bright leaf was where it had been, and the box jumped onto the leaf."""
+    import types, time
+    from mainship.engine import CameraWorker
+    from mainship.detect import Detection
+    f = np.full((720, 1280, 3), 30, "uint8"); f[402:414, 634:644] = 235; d = Detection(640, 400, 120, 50, .9, "drone", .9)
+    me = types.SimpleNamespace(_snug=True, last_frame=None, watched=time.monotonic(), _marks={}); look = lambda ago: CameraWorker._where(me, 1, d, f, time.monotonic() - ago)
+    assert look(5) is None and look(.1) is not None and look(.1)[2] - look(.1)[0] > 60 and not me._marks
+
+def test_a_flat_box_already_fits_a_drone_seen_from_the_side():
+    rng = np.random.default_rng(3); f = cv2.GaussianBlur(rng.integers(20, 110, (400, 800, 3), np.uint8), (5, 5), 0)          # leaves behind it
+    cv2.rectangle(f, (300, 196), (480, 200), (150, 150, 150), -1); cv2.rectangle(f, (370, 190), (410, 222), (190, 190, 190), -1); cv2.rectangle(f, (300, 190), (316, 206), (250, 250, 250), -1)
+    b = snug(f, (292, 184, 488, 230)); assert b is None or b[2] - b[0] > 120

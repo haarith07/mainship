@@ -44,7 +44,7 @@ def records(state, geo=None, wall=None):
     out, ts = [], iso(wall)
     for x in state.get("targets", []):
         v = x.get("verdict") or {}
-        if not x.get("live") or v.get("rejected"): continue
+        if not x.get("live") or v.get("rejected") or x.get("cameras") == ["Sample"]: continue      # the sample clip is not a drone over anybody's site
         r = dict(schema=SCHEMA, site=(state.get("site") or {}).get("name"), time=ts, t=state.get("t"), target_id=x["id"],
                  type=v.get("type"), label=x.get("label"), type_confidence=round(float(v.get("type_conf") or 0), 3),
                  confirmed=bool(v.get("confirmed")), cameras=list(x.get("cameras", [])), position=None, velocity=None,

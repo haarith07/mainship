@@ -276,6 +276,16 @@ def create_app(engine):
         finally: adding.release()
         return dict(ok=True, id=b.name, width=w, height=h, fps=round(fps, 1), placed=pos is not None)
 
+    @app.post("/api/setup/sample")
+    def sample_add(u=Depends(need("admin"))):
+        from . import sample
+        if any(c.id == sample.NAME for c in engine.cams): raise HTTPException(400, "The sample is already playing")
+        if not adding.acquire(blocking=False): raise HTTPException(409, "another camera is being added")
+        try: engine.add_camera(sample.entry(sample.get(engine.dir)), by=u["name"])
+        except (ValueError, AssertionError) as e: raise HTTPException(400, str(e))
+        except OSError: raise HTTPException(500, "could not save the sample")
+        finally: adding.release()
+        return dict(ok=True)
     @app.delete("/api/setup/cameras/{cid}")
     def cam_remove(cid: str, u=Depends(need("admin"))):
         if not any(w.cam.id == cid for w in engine.workers): raise HTTPException(404, "no camera with that name")

@@ -11,7 +11,7 @@ T = datetime.fromisoformat
 def measure(db, start, end, cameras, flights=(), grace_s=15, early_s=10):
     """flights: (start, end, note). early_s: mainship can be quicker than the person pressing the button. -> dict of plain numbers."""
     c = sqlite3.connect(f"file:{db}?mode=ro", uri=True); c.row_factory = sqlite3.Row
-    A = [dict(r, at=T(r["opened_at"])) for r in c.execute("SELECT * FROM alerts WHERE status IS NOT 'merged' ORDER BY opened_at") if start <= T(r["opened_at"]) <= end]
+    A = [dict(r, at=T(r["opened_at"])) for r in c.execute("SELECT * FROM alerts WHERE status IS NOT 'merged' AND cameras IS NOT '[\"Sample\"]' ORDER BY opened_at") if start <= T(r["opened_at"]) <= end]
     try: W = [r for r in c.execute("SELECT * FROM watched") if start - timedelta(hours=1) < T(r["hour"] + ":00:00") < end and r["camera"] in cameras]
     except sqlite3.OperationalError: W = []                    # recorded before mainship counted hours
     c.close(); F = []; used = set()

@@ -24,7 +24,7 @@ That window also says what mainship runs on. If your PC has an NVIDIA card but i
 ## 2. Add your camera
 1. Click **Add camera**, then **Find cameras on this network**. If yours isn't listed, type its address, such as 192.168.1.20.
 2. Enter the camera's user name and password. mainship checks the picture before it saves.
-3. Look at the small picture at the bottom. It shows a number of **looks/s** (looks per second). **It should be 1 or more.** Below 1, a drone that is only in view for 10 seconds can be missed: use a faster computer or fewer cameras.
+3. Look at the small picture at the bottom. It should say **live**. If it says **slow**, a drone that is only in view for a few seconds can be missed: use a faster computer or fewer cameras.
 
 If it won't connect:
 - **Wrong user name or password:** make a separate camera account in the maker's app.

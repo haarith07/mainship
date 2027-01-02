@@ -105,7 +105,8 @@ class Home:
     def open_alerts(self):
         """id -> the cameras that saw it, for alerts of this run that are open and not dismissed."""
         ids = [k for k, a in list(self.engine.alerts.alerts.items()) if a.get("status") == "open" and a.get("decision") != "dismiss"]
-        return {k: json.loads((self.engine.store.q("SELECT cameras FROM alerts WHERE id=?", (k,), one=True) or {"cameras": "[]"})["cameras"] or "[]") for k in ids}
+        A = {k: json.loads((self.engine.store.q("SELECT cameras FROM alerts WHERE id=?", (k,), one=True) or {"cameras": "[]"})["cameras"] or "[]") for k in ids}
+        return {k: v for k, v in A.items() if v != ["Sample"]}                 # the sample clip must not switch anybody's lights on
     def step(self):
         """One look at the engine; sends what changed."""
         with self.lock:

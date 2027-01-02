@@ -105,7 +105,7 @@ def make_detector(cfg):
         return YoloDetector(cfg["det"], cfg.get("cls"), cfg.get("imgsz", 640), cfg.get("conf", 0.15), cfg.get("tiled", True))
     return MotionDetector(**{k: v for k, v in cfg.items() if k in ("min_area", "max_area", "warmup", "thresh")})
 
-BEHIND_S = 3.0; STALE_S = 2.0
+BEHIND_S = 3.0; STALE_S = 0.7
 STUCK_S = 60.0          # no finished look for this long, with pictures coming in: the detector hangs
 
 class CameraWorker(threading.Thread):
@@ -280,7 +280,8 @@ class CameraWorker(threading.Thread):
     def _where(self, tid, d, frame, seen=None):
         """The box to draw on this picture. It is newer than the last look, so find the object again: the box stays on it between looks."""
         if not self._snug or frame is self.last_frame or time.monotonic() - self.watched > 3: return d.shown()      # nobody is looking: don't search for it
-        b = snug(frame, d.xyxy()); now = time.monotonic()
+        b = snug(frame, d.xyxy()); now = time.monotonic(); w = d.shown(); alike = lambda p, q: 0.5 <= (p + 1) / (q + 1) <= 2.0
+        if b and not (alike(b[2] - b[0], w[2] - w[0]) and alike(b[3] - b[1], w[3] - w[1])): b = None       # a bright leaf where the drone was is not the drone
         if b: self._marks[tid] = (now, b); self._marks = {i: m for i, m in self._marks.items() if now - m[0] < 2}; return b
         m = self._marks.get(tid)
         if m and now - m[0] < 1: return m[1]
@@ -288,19 +289,20 @@ class CameraWorker(threading.Thread):
 
     def _preview(self, frame, snap):
         # red = an open alert, amber = looks like a drone but not long enough yet, thin grey = still checking or ruled out
-        k = 640 / frame.shape[1]; im = cv2.resize(frame, (640, int(frame.shape[0] * k)), interpolation=cv2.INTER_AREA)
+        W = min(1280, frame.shape[1]); k = W / frame.shape[1]; z = W / 640       # the main screen shows this large; never bigger than the camera's own picture
+        im = frame.copy() if k == 1 else cv2.resize(frame, (W, int(frame.shape[0] * k)), interpolation=cv2.INTER_AREA)
         for tid, (seen, d, a, trail) in snap.items():
             red = tid in self.alerting; amber = not red and a["confirmed"]; p = a["pattern"].split(" (")[0]
-            col = (82, 82, 224) if red else (58, 163, 232) if amber else (170, 170, 170); w = 2 if red or amber else 1
+            col = (82, 82, 224) if red else (58, 163, 232) if amber else (170, 170, 170); w = max(1, round((1.6 if red or amber else .7) * z))
             text = f"DRONE {a['type'] if a['type'] not in ('unknown', 'drone', 'not_drone') else ''}".strip() if red else "possible drone" if amber else \
                    "bird" if p.startswith("flapping") else p[12:] if p.startswith("classifier: ") else "too dark" if a.get("dark") else "checking"
-            if red and len(trail) > 1 and self.tracker.interval < 0.25: cv2.polylines(im, [(np.array(trail) * k).astype(np.int32)], False, col, 1, cv2.LINE_AA)
+            if red and len(trail) > 1 and self.tracker.interval < 0.25: cv2.polylines(im, [(np.array(trail) * k).astype(np.int32)], False, col, max(1, round(z * .7)), cv2.LINE_AA)
             at = self._where(tid, d, frame, seen)
             if at is None:
-                if red or amber: cv2.putText(im, text, (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 1, cv2.LINE_AA)
+                if red or amber: cv2.putText(im, text, (round(10 * z), round(24 * z)), cv2.FONT_HERSHEY_SIMPLEX, 0.5 * z, col, round(z), cv2.LINE_AA)
                 continue
             x0, y0, x1, y1 = (int(v * k) for v in at); cv2.rectangle(im, (x0 - 4, y0 - 4), (x1 + 4, y1 + 4), col, w)
-            cv2.putText(im, text, (max(2, x0 - 4), max(14, y0 - 9)), cv2.FONT_HERSHEY_SIMPLEX, 0.5 if w == 2 else 0.4, col, 1, cv2.LINE_AA)
+            if text != "checking" or len(snap) < 4: cv2.putText(im, text, (max(2, x0 - 4), max(round(14 * z), y0 - 9)), cv2.FONT_HERSHEY_SIMPLEX, (.5 if red or amber else .36) * z, col, max(1, round((1 if red or amber else .5) * z)), cv2.LINE_AA)
         ok, buf = cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 70])
         if ok: self.jpeg = buf.tobytes()
 
@@ -323,7 +325,7 @@ class Engine:
 
     def _worker(self, cam, c):
         cfg = self.cfg
-        w = CameraWorker(cam, c["source"], c.get("detector", cfg.get("detector", {})), cfg.get("clock", "video"), cfg.get("loop", False), c.get("every", 1), cfg.get("playback_speed", 1.0)); w.ring = self.proof.ring(); return w
+        w = CameraWorker(cam, c["source"], c.get("detector", cfg.get("detector", {})), cfg.get("clock", "video"), c.get("loop", cfg.get("loop", False)), c.get("every", 1), c.get("speed", cfg.get("playback_speed", 1.0))); w.ring = self.proof.ring(); return w
 
     def add_camera(self, entry, by="operator"):
         """Save a camera to the site file and start watching it now, without a restart."""

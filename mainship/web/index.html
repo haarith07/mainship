@@ -15,15 +15,16 @@ header{height:52px;display:flex;align-items:center;gap:14px;padding:0 16px;borde
 .feeds{font-family:var(--mono);font-size:10.5px;color:var(--mute);white-space:nowrap}.feeds i{font-style:normal}.feeds .on{color:var(--green)}.feeds .off{color:var(--mute)}.feeds .bad{color:var(--red)}
 .hl{color:var(--mute);font-size:13px;text-decoration:none;white-space:nowrap}.hl:hover{color:var(--ink)}
 .who{font-size:13px;color:var(--mute);white-space:nowrap}.who button{background:none;border:1px solid var(--line);color:var(--mute);font:inherit;font-size:12px;padding:3px 8px;margin-left:6px;cursor:pointer;border-radius:2px}
+.steps{margin:12px 0 0;border-top:1px solid var(--line)}.steps button{display:flex;gap:10px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);color:var(--ink);font:inherit;font-size:13px;line-height:1.35;padding:9px 0;min-height:40px;cursor:pointer}.steps i{flex:none;width:16px;height:16px;border:1px solid var(--mute);font:700 12px/14px var(--mono);text-align:center;color:transparent}.steps .d{color:var(--mute)}.steps .d i{background:var(--green);border-color:var(--green);color:#0b0b0c}.steps small{color:var(--mute);margin-left:auto;flex:none;font-size:11px}.rep{display:inline-block;margin-top:12px;font-size:13px;color:var(--ink)}
 .rid{font-size:13px;margin-top:8px}.rid b{font-weight:500}.rid.silent b{color:var(--red)}.rid.bc b{color:var(--green)}
 .card.known{border-left-color:var(--blue);opacity:.8}.tag.known{border-color:var(--blue);color:var(--blue)}
 .stats{margin-left:auto;display:flex;gap:16px;font-family:var(--mono);font-size:12px;white-space:nowrap}.stats b{font-weight:600}.stats .a b{color:var(--red)}
-main{display:grid;grid-template-columns:1fr 390px;grid-template-rows:1fr 150px;height:calc(100% - 52px)}
+main{display:grid;grid-template-columns:1fr 390px;grid-template-rows:1fr 182px;height:calc(100% - 130px)}
 .mapwrap{position:relative;min-height:300px;border-bottom:1px solid var(--line)}
 canvas{position:absolute;inset:0;width:100%;height:100%}
 .zoom{position:absolute;top:12px;left:12px;display:flex;border:1px solid var(--line);background:var(--zbg)}
 .zoom button{background:none;border:0;color:var(--mute);font-family:var(--mono);font-size:11px;padding:7px 10px;cursor:pointer}.zoom button.on{color:var(--ink);background:var(--line)}
-.clock{position:absolute;top:14px;right:14px;font-family:var(--mono);font-size:12px;color:var(--mute)}
+.clock{position:absolute;bottom:10px;right:14px;font-family:var(--mono);font-size:12px;color:var(--mute)}
 .side{grid-row:1/3;grid-column:2;border-left:1px solid var(--line);overflow:auto}
 .cams{display:flex;gap:10px;padding:10px 12px;overflow-x:auto}
 .cam{flex:0 0 auto;position:relative;height:128px;aspect-ratio:16/9;background:#000;border:1px solid var(--line);cursor:pointer}
@@ -32,7 +33,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%}
 .cam i{position:absolute;right:6px;top:5px;font-family:var(--mono);font-size:10px;font-style:normal;color:var(--mute);background:rgba(0,0,0,.6);padding:2px 5px}
 .big{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:20}.big img{max-width:94vw;max-height:88vh;border:1px solid var(--line)}
 @media(max-width:1200px){.feeds{display:none}}
-@media(max-width:900px){.hl,.who{display:none}main{grid-template-columns:1fr;grid-template-rows:60vh auto auto;height:auto}.side{grid-row:auto;grid-column:auto;border-left:0;border-top:1px solid var(--line)}.stats span:not(.a){display:none}#site{display:none}}
+@media(max-width:900px){.hl:not(.big1),.who{display:none}header{padding:0 12px;gap:10px}.now{flex-direction:column;align-items:stretch}.now h1{font-size:22px}.nowb>*{flex:1;text-align:center;padding:0 10px}kbd{display:none}main{grid-template-columns:1fr;grid-template-rows:56vw auto auto;height:auto}.mapwrap{min-height:230px}.side{grid-row:auto;grid-column:auto;border-left:0;border-top:1px solid var(--line)}.stats span:not(.a){display:none}#site{display:none}}
 .sec{padding:14px 14px 6px}
 .card{border:1px solid var(--line);background:var(--panel);margin:0 14px 10px;padding:12px;border-left:3px solid var(--mute)}
 .card.alert{border-left-color:var(--red)}.card.rej{opacity:.55}.card.ok{border-left-color:var(--green)}.card.dis{opacity:.6}.card.lost{opacity:.6}
@@ -47,14 +48,24 @@ canvas{position:absolute;inset:0;width:100%;height:100%}
 .btns{display:flex;gap:8px;margin-top:10px}
 .btns button{flex:1;height:32px;font:inherit;font-size:13px;border-radius:2px;cursor:pointer;border:1px solid var(--line);background:none;color:var(--ink)}
 .btns button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.proof{display:block;margin-top:10px;aspect-ratio:16/9;background:#000}.proof img{width:100%;height:100%;object-fit:contain;display:block}
 .note{font-size:12.5px;color:var(--mute);margin-top:8px}
 .log{font-family:var(--mono);font-size:11px;color:var(--mute);padding:0 14px 16px;line-height:1.7}
-.proof{display:block;margin-top:10px;aspect-ratio:16/9;background:#000}.proof img{width:100%;height:100%;object-fit:contain;display:block}
 .solo{position:absolute;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center}.solo[hidden]{display:none}.solo img{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain}
 .first{position:absolute;inset:0;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px}.first[hidden]{display:none}.first h2{margin:0 0 8px;font-size:24px;font-weight:500;letter-spacing:-.02em}.first a[hidden]{display:none}.first p{margin:0 0 20px;color:var(--mute);font-size:14px;max-width:34em}.first a{background:var(--ink);color:var(--bg);text-decoration:none;padding:10px 18px;font-size:14px}
 .solo span{position:absolute;left:12px;top:12px;font-family:var(--mono);font-size:12px;padding:4px 8px;background:var(--bg);color:var(--ink)}
-.empty{color:var(--mute);font-size:13px;padding:0 14px 12px}
+[hidden]{display:none!important}
+.now{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px 16px;border-bottom:1px solid var(--line);min-height:78px}.now h1{font-size:24px;line-height:1.2;font-weight:500;letter-spacing:-.02em;margin:0}.now p{margin:4px 0 0;font-size:14px;color:var(--mute)}.now p:empty{display:none}
+.now.red{background:var(--red);color:#fff;border-color:var(--red)}.now.red p{color:rgba(255,255,255,.88)}.now.amber h1{color:var(--amber)}.nowb{display:flex;gap:8px;flex:none}.nowb button,.nowb a{min-height:46px;padding:0 20px;font:500 16px/46px var(--sans);border-radius:2px;border:1px solid var(--line);background:none;color:var(--ink);cursor:pointer;text-decoration:none;white-space:nowrap}
+.now.red .nowb button{border-color:rgba(255,255,255,.7);color:#fff}.nowb .pri,.now.red .nowb .pri{background:#fff;color:#111;border-color:#fff}:root.light .now:not(.red) .pri{background:#17171a;color:#fff}kbd{font:600 11px/1 var(--mono);border:1px solid currentColor;border-radius:3px;padding:2px 5px;margin-left:8px;opacity:.65}
+.menu{position:relative}.menu>button{font:inherit;font-size:14px;min-height:34px;padding:0 14px;background:none;border:1px solid var(--line);color:var(--ink);border-radius:2px;cursor:pointer}.menu nav{position:absolute;right:0;top:42px;z-index:30;width:250px;background:var(--panel);border:1px solid var(--line);padding:8px;max-height:calc(100vh - 70px);overflow:auto}.menu nav b{display:block;font:500 12px/1 var(--sans);color:var(--mute);padding:12px 10px 6px}.menu nav a,.menu nav button{display:block;width:100%;text-align:left;font:inherit;font-size:15px;color:var(--ink);background:none;border:0;padding:9px 10px;text-decoration:none;cursor:pointer}.menu nav a:hover,.menu nav button:hover,.menu nav a:focus-visible{background:var(--line)}.big1{margin-left:auto;font-size:14px}
+.view{position:absolute;top:12px;right:12px;z-index:3;display:flex;border:1px solid var(--line);background:var(--zbg)}.view button{background:none;border:0;color:var(--mute);font:inherit;font-size:13px;padding:8px 14px;cursor:pointer}.view button.on{color:var(--ink);background:var(--line)}
+.under{display:flex;flex-direction:column;min-height:0;min-width:0}.day{position:relative;height:30px;flex:none;border-bottom:1px solid var(--line);margin:0 12px;color:var(--mute);font-size:11px}.day i{position:absolute;bottom:3px;font-style:normal;transform:translateX(-50%)}.day a{position:absolute;top:3px;width:5px;height:13px;margin-left:-2px;background:var(--mute)}.day a.confirm{background:var(--green)}.day a.none{background:var(--amber)}.day a:hover{outline:2px solid var(--ink)}.cam.on{border-color:var(--ink)}
+.help{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center}.help div{background:var(--panel);border:1px solid var(--line);padding:24px 30px;min-width:300px}.help h2{margin:0 0 12px;font-size:20px;font-weight:500}.help p{margin:8px 0;font-size:15px}.help kbd{margin:0 10px 0 0;opacity:1}
+.log{font-family:var(--sans)!important;font-size:13px!important}.log time{color:var(--mute);margin-right:8px;font-variant-numeric:tabular-nums}.log span{color:var(--soft)}
+.empty{color:var(--mute);font-size:13px;padding:0 14px 12px}.first button{margin-top:16px;background:none;border:0;color:var(--ink);font:inherit;font-size:15px;text-decoration:underline;text-underline-offset:4px;cursor:pointer;min-height:44px}.first #smpm{margin:6px 0 0;min-height:20px}
 #boot{position:fixed;inset:0;z-index:99;background:#0b0b0c;transition:opacity .35s}#boot canvas{width:100%;height:100%;display:block}
+@media(max-width:900px){.now{align-items:stretch;gap:12px}.nowb>button{flex:1;min-height:52px;padding:0 10px}kbd{display:none}.log{padding-bottom:40px}}
 </style></head><body>
 <div id="boot" aria-hidden="true"><canvas></canvas></div>
 <script>
@@ -126,20 +137,26 @@ if(film){window.__boot={draw,end};return}
 <header>
   <div class="logo"><svg viewBox="180 180 664 664" fill="none"><path d="M512 512 C512 330 330 330 330 512 C330 694 512 694 512 512 C512 330 694 330 694 512 C694 694 512 694 512 512" stroke="currentColor" stroke-width="70" stroke-linecap="round" transform="translate(512 512) scale(1.5) translate(-512 -512)"/></svg>mainship</div>
   <span class="chip off" id="conn">CONNECTING</span><span id="site"></span>
-  <div class="stats"><span class="a">ALERTS <b id="nA">0</b></span><span>TRACKING <b id="nT">0</b></span><span>KNOWN AIRCRAFT <b id="nK">0</b></span><span>REJECTED <b id="nR">0</b></span></div>
-  <span class="feeds" id="feeds"></span><a class="hl" href="#" id="theme" title="Light / dark">Light</a><a class="hl" id="hist" href="/history">History</a><a class="hl" href="/trial">Test</a><a class="hl" href="/cameras" id="addcam" style="display:none">Cameras</a><a class="hl" href="/phone" id="phone" style="display:none">Phone alerts</a><a class="hl" href="/home" id="homea" style="display:none">Home Assistant</a><a class="hl" href="/calibrate">Calibrate</a><span class="who" id="who"></span>
+  <span class="feeds" id="feeds"></span><div class="stats" hidden><b id="nA"></b><b id="nT"></b><b id="nK"></b><b id="nR"></b></div>
+  <a class="hl big1" id="hist" href="/history">History</a>
+  <div class="menu"><button id="mbtn" aria-expanded="false" aria-controls="mnu">Menu</button><nav id="mnu" hidden>
+    <b>Every day</b><a href="/history">History</a><a href="/trial">Test flights and report</a>
+    <b>Set up</b><a href="/cameras" id="addcam" style="display:none">Cameras</a><a href="/phone" id="phone" style="display:none">Phone alerts</a><a href="/home" id="homea" style="display:none">Home Assistant</a><a href="/calibrate">Fine-tune a camera's position</a>
+    <b>This screen</b><button id="theme">Light</button><button id="keys">Keyboard keys</button></nav></div><span class="who" id="who"></span>
 </header>
+<section class="now" id="now" role="status" aria-live="polite"><div><h1 id="nowh">Starting</h1><p id="nowp"></p></div><div class="nowb" id="nowb"></div></section>
 <main>
   <div class="mapwrap"><canvas id="map"></canvas><div class="solo" id="solo" hidden><img id="soloimg" alt="Live camera picture"><span id="soloname"></span></div>
-    <div class="first" id="first" hidden><h2>Add your first camera</h2><p>Any camera with a standard video link (RTSP or ONVIF), or this computer's webcam.</p><a href="/cameras">Add camera</a></div>
-    <div class="zoom" id="zoom"><button data-r="1">1 km</button><button data-r="4">4 km</button><button data-r="15">15 km</button><button data-r="70">70 km</button></div>
+    <div class="first" id="first" hidden><h2>Add your first camera</h2><p>Any camera with a standard video link (RTSP or ONVIF), or this computer's webcam.</p><a href="/cameras">Add camera</a><button id="smp">Or see it on a sample first</button><p id="smpm" role="status"></p></div>
+    <div class="view" id="view"><button data-v="pic">Picture</button><button data-v="map">Map</button></div><div class="zoom" id="zoom"><button data-r=".2">200 m</button><button data-r="1">1 km</button><button data-r="4">4 km</button><button data-r="15">15 km</button></div>
     <div class="clock" id="clock"></div></div>
-  <div class="cams" id="cams"></div>
-  <aside class="side"><div class="sec k">Targets</div><div id="cards"></div><div class="sec k">Event log</div><div class="log" id="log"></div></aside>
+  <div class="under"><div class="day" id="day" aria-label="Alerts in the last 24 hours"></div><div class="cams" id="cams"></div></div>
+  <aside class="side"><div class="sec k">In the sky</div><div id="cards"></div><div class="sec k">What happened</div><div class="log" id="log"></div></aside>
 </main>
+<div class="help" id="help" hidden><div><h2>Keyboard</h2><p><kbd>Y</kbd> It's a drone</p><p><kbd>N</kbd> It isn't</p><p><kbd>M</kbd> Picture or map</p><p><kbd>1</kbd>–<kbd>9</kbd> Show that camera</p><p><kbd>H</kbd> History</p><p><kbd>Esc</kbd> Close</p></div></div>
 <div class="big" id="big" onclick="this.style.display='none'"><img id="bigimg"></div>
 <script>
-let S=null,R=4,ctr=[0,0],busy=false;
+let S=null,R=.2,ctr=[0,0],busy=false;
 const $=id=>document.getElementById(id), cv=$('map'), cx=cv.getContext('2d');
 const C={line:'#25252a',ink:'#ececec',mute:'#8a8a90',blue:'#4d6bff',red:'#e05252',green:'#4cb879',amber:'#e8a33a'};
 // light / dark: the canvas reads the same CSS variables as the page; the choice is remembered in this browser only
@@ -147,7 +164,7 @@ function setTheme(t){document.documentElement.classList.toggle('light',t==='ligh
   const cs=getComputedStyle(document.documentElement);for(const k in C)C[k]=cs.getPropertyValue('--'+k).trim()||C[k];
   $('theme').textContent=t==='light'?'Dark':'Light';try{localStorage.setItem('ms-theme',t)}catch(e){}if(S&&typeof draw==='function')draw()}
 let th='dark';try{th=localStorage.getItem('ms-theme')||'dark'}catch(e){}
-setTheme(th);$('theme').onclick=e=>{e.preventDefault();setTheme(document.documentElement.classList.contains('light')?'dark':'light')};
+setTheme(th);$('theme').onclick=e=>{setTheme(document.documentElement.classList.contains('light')?'dark':'light')};
 function size(){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;cv.width=r.width*d;cv.height=r.height*d;cx.setTransform(d,0,0,d,0,0)}
 addEventListener('resize',()=>{size();draw()});
 const W=()=>cv.getBoundingClientRect().width,H=()=>cv.getBoundingClientRect().height;
@@ -155,8 +172,8 @@ function P(x,y){const s=Math.min(W(),H())/2/(R*1000)*.92;return[W()/2+(x-ctr[0])
 const st=t=>{if(t.aircraft||(t.alert&&t.alert.status==='known_aircraft'))return'known';if(t.verdict.rejected)return'rej';const a=t.alert;if(a){if(a.decision==='confirm')return'ok';if(a.decision==='dismiss')return'dis';if(a.status==='lost')return'lost';if(a.status==='auto_rejected')return'rej';if(a.status==='open')return'alert'}return'track'};
 function draw(){
   const w=W(),h=H();cx.clearRect(0,0,w,h);if(!S)return;
-  const step=R>30?10:R>8?2:R>2?.5:.25;cx.font='10px ui-monospace,Menlo,monospace';cx.lineWidth=1;
-  for(let r=step;r<=R*1.6;r+=step){const[a,b]=P(0,0),[c]=P(r*1000,0);cx.strokeStyle=C.line;cx.beginPath();cx.arc(a,b,Math.abs(c-a),0,7);cx.stroke();cx.fillStyle=C.mute;cx.fillText((r<1?r*1000+' m':r+' km'),c+4,b-4)}
+  const step=R>30?10:R>8?2:R>2?1:R>.5?.25:.05;cx.font='10px ui-monospace,Menlo,monospace';cx.lineWidth=1;
+  for(let r=step;r<=R*1.6;r+=step){const[a,b]=P(0,0),[c]=P(r*1000,0);cx.strokeStyle=C.line;cx.beginPath();cx.arc(a,b,Math.abs(c-a),0,7);cx.stroke();cx.fillStyle=C.mute;cx.fillText((r<1?Math.round(r*1000)+' m':+r.toFixed(2)+' km'),c+4,b-4)}
   const[sx,sy]=P(0,0);cx.strokeStyle=C.ink;cx.lineWidth=1.5;cx.strokeRect(sx-6,sy-6,12,12);cx.fillStyle=C.ink;cx.fillText('SITE',sx+10,sy+14);
   for(const c of S.cameras){if(c.placed===false)continue;const[x,y]=P(c.pos[0],c.pos[1]);const L=R*1000*.35;
     for(const s of[-1,1]){const a=(c.azimuth+s*c.hfov/2)*Math.PI/180;const[ex,ey]=P(c.pos[0]+L*Math.sin(a),c.pos[1]+L*Math.cos(a));cx.strokeStyle='rgba(76,184,121,.35)';cx.beginPath();cx.moveTo(x,y);cx.lineTo(ex,ey);cx.stroke()}
@@ -168,6 +185,11 @@ function draw(){
     cx.setLineDash([2,4]);cx.strokeStyle=C.green;cx.lineWidth=1;cx.beginPath();cx.moveTo(x,y);cx.lineTo(ox,oy);cx.stroke();cx.setLineDash([]);
     cx.strokeStyle=C.green;cx.lineWidth=1.5;cx.beginPath();cx.arc(ox,oy,6,0,7);cx.stroke();cx.beginPath();cx.arc(ox,oy,2,0,7);cx.fillStyle=C.green;cx.fill();
     cx.fillStyle=C.green;cx.font='10px ui-monospace,Menlo,monospace';cx.fillText('PILOT #'+t.id,ox+9,oy+4)}
+  for(const g of S.left||[]){if(!g.course)continue;const c=S.cameras.find(c=>g.camera.split('+').includes(c.id)),o=g.place||(c&&c.pos);if(!o)continue;const[x,y]=P(o[0],o[1]),L=R*1000*.6;cx.fillStyle='rgba(232,163,58,.14)';cx.strokeStyle='rgba(232,163,58,.8)';cx.lineWidth=1.5;cx.beginPath();cx.moveTo(x,y);
+    for(let i=-6;i<=6;i++){const b=(g.course.deg+g.course.half*i/6)*Math.PI/180,[u,v]=P(o[0]+L*Math.sin(b),o[1]+L*Math.cos(b));cx.lineTo(u,v)}cx.closePath();cx.fill();cx.stroke()}
+  for(const t of S.heard||[]){const l=t.trail[t.trail.length-1],[x,y]=P(l[0],l[1]),col=t.alert.status==='open'?C.red:C.mute;cx.strokeStyle=col;cx.lineWidth=2;cx.beginPath();t.trail.forEach((p,i)=>{const[a,b]=P(p[0],p[1]);i?cx.lineTo(a,b):cx.moveTo(a,b)});cx.stroke();
+    cx.fillStyle=col;cx.beginPath();cx.arc(x,y,5,0,7);cx.fill();cx.font='11px ui-monospace,Menlo,monospace';cx.fillText('ID signal '+t.serial.slice(-6),x+10,y-8);
+    if(t.operator){const[a,b]=P(t.operator[0],t.operator[1]);cx.setLineDash([2,4]);cx.strokeStyle=C.green;cx.beginPath();cx.moveTo(x,y);cx.lineTo(a,b);cx.stroke();cx.setLineDash([]);cx.fillStyle=C.green;cx.beginPath();cx.arc(a,b,5,0,7);cx.fill();cx.fillText('PILOT',a+9,b+4)}}
   for(const t of S.targets){const s=st(t),col=s==='alert'?C.red:s==='ok'?C.green:C.mute;cx.globalAlpha=(s==='rej'||s==='dis'||s==='lost'||!t.live)?.45:1;
     if(t.zone&&s!=='rej'&&s!=='known'){cx.fillStyle='rgba(77,107,255,.12)';cx.strokeStyle='rgba(77,107,255,.7)';cx.beginPath();t.zone.polygon.forEach((p,i)=>{const[x,y]=P(p[0],p[1]);i?cx.lineTo(x,y):cx.moveTo(x,y)});cx.closePath();cx.fill();cx.stroke()}
     if(t.trail){cx.strokeStyle=col;cx.lineWidth=2;cx.beginPath();t.trail.forEach((p,i)=>{const[x,y]=P(p[0],p[1]);i?cx.lineTo(x,y):cx.moveTo(x,y)});cx.stroke();
@@ -176,12 +198,18 @@ function draw(){
       cx.fillStyle=col;cx.font='11px ui-monospace,Menlo,monospace';cx.fillText('#'+t.id+' '+(s==='rej'?'rejected':s==='known'?t.aircraft.callsign:t.label),x+10,y-8)}
     else if(t.rays){for(const r of t.rays){const[x,y]=P(r.pos[0],r.pos[1]),a=r.az*Math.PI/180,L=R*1000*1.5,[ex,ey]=P(r.pos[0]+L*Math.sin(a),r.pos[1]+L*Math.cos(a));
       cx.setLineDash([5,5]);cx.strokeStyle=col;cx.lineWidth=1.5;cx.beginPath();cx.moveTo(x,y);cx.lineTo(ex,ey);cx.stroke();cx.setLineDash([]);
-      const[lx,ly]=P(r.pos[0]+R*400*Math.sin(a),r.pos[1]+R*400*Math.cos(a));cx.fillStyle=col;cx.fillText('#'+t.id+' bearing '+r.az.toFixed(0)+'°',lx+6,ly)}}
+      const[lx,ly]=P(r.pos[0]+R*400*Math.sin(a),r.pos[1]+R*400*Math.cos(a));cx.fillStyle=col;if(t.alert||t.possible)cx.fillText('#'+t.id+' bearing '+r.az.toFixed(0)+'°',lx+6,ly)}}
     cx.globalAlpha=1}
 }
 const f=(v,u='')=>v==null?'—':v+u;
 function eta(k){if(!k||!k.vel)return null;const p=k.pos,v=k.vel,d=Math.hypot(p[0],p[1]);const close=-(p[0]*v[0]+p[1]*v[1])/Math.max(d,1);return close>2?Math.round(d/close):null}
-function sky(){const p=S.targets.filter(t=>t.possible&&t.live);return p.length?`<span style="color:var(--amber)">Possible drone on ${[...new Set(p.flatMap(t=>t.cameras))].join(', ')}: checking.</span>`:'Sky clear.'}
+// how it moves, in words anyone uses; the technical wording stays in the log
+const MOVE=[[/hover/i,'hovering'],[/^(straight|cruis)/i,'flying straight'],[/curv/i,'turning'],[/erratic/i,'moving about'],[/flapping/i,'beating its wings like a bird'],[/^fixed object/i,"it hasn't moved or changed"],[/^classifier/i,"it doesn't look like a drone up close"],[/second look: not/i,"a second look says it isn't a drone"],[/second look/i,'taking a second look'],[/dark/i,'too dark to see'],[/^new/i,'just appeared']];
+const moves=p=>{for(const[a,b]of MOVE)if(a.test(p||''))return b;return esc2(String(p||'').split(' (')[0])};
+function sky(){const p=S.targets.filter(t=>t.possible&&t.live);return p.length?`<span style="color:var(--amber)">Possible drone on ${[...new Set(p.flatMap(t=>t.cameras))].join(', ')}: checking.</span>`:'Nothing.'}
+const SIDE=['N','NE','E','SE','S','SW','W','NW'],way=p=>{const d=Math.hypot(p[0],p[1]);return Math.round(d)+' m '+SIDE[Math.round(((Math.atan2(p[0],p[1])*180/Math.PI)+360)%360/45)%8]+' of the site'},esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+/* what to do about it: the site's own steps, ticked by whoever does them; then the report */
+const todo=()=>'',heard=()=>'',gone=()=>'',STEPS={};async function tick(){}
 function cards(){
   if(!S)return;const order={alert:0,track:1,ok:2,lost:3,dis:4,known:5,rej:6};
   const T=[...S.targets].filter(t=>t.alert||t.verdict.confirmed||t.verdict.rejected||(t.trail&&t.trail.length>10)).sort((a,b)=>order[st(a)]-order[st(b)]||b.id-a.id);
@@ -190,25 +218,27 @@ function cards(){
   const T2=T.filter(t=>st(t)!=='rej').concat(rej),nRej=T.length-T2.length;
   let h='';
   for(const t of T2){const s=st(t),k=t.kin,v=t.verdict;
-    const tag={alert:'ALERT',track:'TRACKING',ok:'CONFIRMED',dis:'DISMISSED',lost:'LOST',rej:'REJECTED',known:'KNOWN AIRCRAFT'}[s];
-    h+=`<div class="card ${s}"><div class="top"><h3>#${t.id} · ${s==='known'&&t.aircraft?'Aircraft '+t.aircraft.callsign:t.label}${v.type_conf&&v.type!=='unknown'?` <span class="k">${Math.round(v.type_conf*100)}%</span>`:''}</h3><span class="tag ${s==='alert'?'alert':s==='ok'?'ok':s==='known'?'known':''}">${tag}</span></div>`;
+    const tag={alert:'ALERT',track:'CHECKING',ok:'CONFIRMED',dis:'NOT A DRONE',lost:'OUT OF SIGHT',rej:'RULED OUT',known:'KNOWN AIRCRAFT'}[s];
+    h+=`<div class="card ${s}"><div class="top"><h3>#${t.id} · ${s==='known'&&t.aircraft?'Aircraft '+t.aircraft.callsign:t.label.replace(' (type unknown)','')}${v.type_conf&&v.type!=='unknown'?` <span class="k">${Math.round(v.type_conf*100)}%</span>`:''}</h3><span class="tag ${s==='alert'?'alert':s==='ok'?'ok':s==='known'?'known':''}">${tag}</span></div>`;
     if(s==='known'){h+=`<div class="note">Matches flight data: <b style="color:var(--ink);font-weight:500">${t.aircraft?t.aircraft.callsign:'aircraft'}</b>${t.aircraft&&t.aircraft.off_m!=null?' ('+t.aircraft.off_m+' m off)':''} → no alert.</div></div>`;continue}
-    if(s==='rej'){h+=`<div class="note">${v.pattern} → not a drone. ${t.alert?'Alert closed automatically.':'No alert raised.'}</div></div>`;continue}
+    if(s==='rej'){h+=`<div class="note">Not a drone: ${moves(v.pattern)}. ${t.alert?'The alert was closed.':'No alert.'}</div></div>`;continue}
     if(k)h+=`<div class="grid"><div><span>SPEED</span><b>${f(k.speed_kmh,' km/h')}</b></div><div><span>ALT</span><b>${f(k.alt,' m')}</b></div><div><span>HEADING</span><b>${k.heading==null?'hover':String(k.heading).padStart(3,'0')+'°'}</b></div>
-      <div><span>TO SITE</span><b>${(k.dist/1000).toFixed(2)} km</b></div><div><span>ETA</span><b>${f(eta(k),' s')}</b></div><div><span>MOTION</span><b style="font-size:12.5px">${v.pattern}</b></div></div>`;
-    else h+=`<div class="note">Seen by ${t.cameras.join(', ')} only${t.rays&&t.rays.length?'':', position not set'}. ${v.pattern}</div>`;
+      <div><span>TO SITE</span><b>${(k.dist/1000).toFixed(2)} km</b></div><div><span>ETA</span><b>${f(eta(k),' s')}</b></div><div><span>MOTION</span><b style="font-size:12.5px">${moves(v.pattern)}</b></div></div>`;
+    else h+=`<div class="note">Seen by ${t.cameras.map(nm).join(', ')}, ${moves(v.pattern)}.</div>`+(t.range_if_small?`<div class="zl">Rough distance: <b>${t.range_if_small[0]}–${t.range_if_small[1]} m</b> if it's a small drone (25–60 cm). A bigger one is further away.</div>`:'');
     if(t.zone)h+=`<div class="zl">Launch zone: <b>bearing ${String(t.zone.bearing).padStart(3,'0')}° · ${t.zone.dmin_km}–${t.zone.dmax_km} km</b> · ±${Math.round(t.zone.half_angle)}°</div>`;
+    if(t.going)h+=`<div class="zl">Flying <b>${t.going.side}</b> · ±${t.going.half}°</div>`;
     const r=t.remote_id,rs=t.rid_state;
     if(r)h+=`<div class="rid bc">Remote ID: <b>broadcasting</b> · ${r.id}${r.operator?` · pilot ${(Math.hypot(r.operator[0],r.operator[1])/1000).toFixed(2)} km from site`:''}</div>`;
     else if(rs==='silent')h+=`<div class="rid silent">Remote ID: <b>SILENT</b> — confirmed drone, no broadcast</div>`;
     else if(rs==='checking')h+=`<div class="rid">Remote ID: checking…</div>`;
-    else if(rs==='camera not placed')h+=`<div class="rid">Camera position not set: can't check known aircraft or Remote ID</div>`;
-    else if(rs==='no receiver')h+=`<div class="rid">Remote ID: no receiver connected</div>`;
-    h+=`<div class="note">Cameras: ${t.cameras.join(', ')}</div>`;
+    else if(rs==='camera not placed'&&S.feeds&&(S.feeds.flight_data||S.feeds.remote_id))h+=`<div class="rid">Put this camera on the map to check for known aircraft and ID signals</div>`;
+    if(k)h+=`<div class="note">Cameras: ${t.cameras.join(', ')}</div>`;
     if(t.alert&&S.proof&&(s==='alert'||s==='ok'))h+=`<a class="proof" href="/history#a${t.alert.id}" title="Open this alert in the history"><img src="/api/alerts/${t.alert.id}/picture.jpg" alt="Picture of this alert" onerror="this.parentNode.remove()"></a>`;
-    if(s==='alert'&&ME.role!=='viewer')h+=`<div class="btns"><button class="pri" onclick="decide(${t.alert.id},'confirm')">Confirm</button><button onclick="decide(${t.alert.id},'dismiss')">Dismiss</button></div>`;
-    else if(s==='ok'||s==='dis')h+=`<div class="note">Operator: ${s==='ok'?'confirmed threat':'dismissed'}${t.alert.by?' · '+t.alert.by:''}</div>`;
+    if(s==='alert'&&ME.role!=='viewer')h+=`<div class="btns"><button class="pri" onclick="yes1(S.targets.find(t=>t.id===${t.id}))">It's a drone</button><button onclick="decide(${t.alert.id},'dismiss')">Not a drone</button></div>`;
+    else if(s==='ok'||s==='dis')h+=`<div class="note">Operator: ${s==='ok'?'it is a drone':'not a drone'}${t.alert.by?' · '+t.alert.by:''}</div>`;
+    if(t.alert)h+=todo(t);
     h+='</div>'}
+  h=heard()+h+gone();
   if(nRej)h+=`<div class="empty">+ ${nRej} more rejected (clouds, birds, noise)</div>`;
   $('cards').innerHTML=broken()+tooSlow()+h||`<div class="empty">${!S.cameras.length?'No cameras yet, so nothing is being watched.':S.cameras.some(c=>c.state==='live')?sky():'No camera is live, so nothing is being watched.'}</div>`;
   $('nA').textContent=S.counts.alerts;$('nK').textContent=S.counts.known||0;
@@ -218,16 +248,53 @@ function cards(){
     const extra=o.kind==='onvif'?' '+(o.clients||0)+' viewing':o.kind==='sapient'?(o.connected?(o.registered?' linked':' connecting'):' down'):'';
     const tip=(o.last_error||'ok')+' · sent '+o.sent+(o.dropped?' · dropped '+o.dropped:'');
     return `<i class="${down?'bad':'on'}" title="${tip.replace(/[<>&"]/g,'')}">${OUT[o.kind]||o.kind.toUpperCase()}${extra}</i>`}).join(' · ');
-  $('feeds').innerHTML=(outs?outs+' · ':'')+`<i class="${fd&&!fd.error?'on':'off'}">ADS-B ${fd?(fd.error?'error':fd.aircraft+' aircraft'):'off'}</i> · <i class="${ri&&(ri.receiving||ri.kind==='replay')?'on':'off'}">REMOTE ID ${ri?(ri.receiving||ri.kind==='replay'?ri.drones+' drone'+(ri.drones===1?'':'s'):'no data'):'off'}</i>`;$('nT').textContent=S.counts.tracking;$('nR').textContent=S.counts.rejected;$('hist').innerHTML=S.counts.unchecked?`History <b style="color:var(--amber);font-weight:600">${S.counts.unchecked} to check</b>`:'History';$('hist').href=S.counts.unchecked?'/history?show=none':'/history';
-  $('site').textContent=S.site.name;$('clock').textContent='T+'+Math.floor(S.t)+'s';
+  $('feeds').innerHTML=[outs,fd?`<i class="${fd.error?'bad':'on'}">${fd.error?'Aircraft data: error':fd.aircraft+' aircraft nearby'}</i>`:'',ri?`<i class="${ri.receiving||ri.kind==='replay'?'on':'off'}">ID receiver: ${ri.receiving||ri.kind==='replay'?ri.drones+' drone'+(ri.drones===1?'':'s'):'nothing heard'}</i>`:''].filter(Boolean).join(' · ');$('nT').textContent=S.counts.tracking;$('nR').textContent=S.counts.rejected;$('hist').innerHTML=S.counts.unchecked?`<b style="color:var(--amber);font-weight:600">${S.counts.unchecked} to check</b>`:'History';$('hist').href=S.counts.unchecked?'/history?show=none':'/history';now();
+  $('site').textContent=S.site.name;$('clock').textContent=new Date().toLocaleTimeString('en-GB');
 }
 let ME={role:'viewer'};
-async function who(){try{ME=await (await fetch('/api/me')).json();if(ME.role==='admin')$('addcam').style.display=$('phone').style.display=$('homea').style.display='';else document.querySelector('#first a').hidden=true;$('who').innerHTML=ME.auth?`${ME.name} · ${ME.role}<button onclick="logout()">Sign out</button>`:(ME.in_home?'<span title="Only people signed in to Home Assistant can open this page">Signed in through Home Assistant</span>':ME.local_only?'<span title="Only this computer can open this page, so there is no login">This computer only</span>':'<span style="color:var(--amber)">NO LOGIN · closed network only</span>')}catch(e){}}
+async function who(){try{ME=await (await fetch('/api/me')).json();if(ME.role==='admin')$('addcam').style.display=$('phone').style.display=$('homea').style.display='';else {document.querySelector('#first a').hidden=true;$('smp').hidden=true}$('who').innerHTML=ME.auth?`${ME.name} · ${ME.role}<button onclick="logout()">Sign out</button>`:(ME.in_home?'<span title="Only people signed in to Home Assistant can open this page">Signed in through Home Assistant</span>':ME.local_only?'<span title="Only this computer can open this page, so there is no login">This computer only</span>':'<span style="color:var(--amber)">NO LOGIN · closed network only</span>')}catch(e){}}
 async function logout(){await fetch('/api/logout',{method:'POST'});location.href='/login'}
 async function decide(id,d){const r=await fetch(`/api/alerts/${id}/decision`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision:d})});
-  if(r.status===401)location.href='/login';log()}
-async function log(){try{const ev=await (await fetch('/api/events?limit=25')).json();
-  $('log').innerHTML=ev.map(e=>{const d=JSON.parse(e.data||'{}');return `${(e.at||'').slice(11)}  ${e.kind.replace(/_/g,' ')}${e.alert_id?' #'+e.alert_id:''}${d.decision?' · '+d.decision+' by '+d.operator:''}${d.reason?' · '+d.reason:''}`}).join('<br>')||'—'}catch(e){}}
+  if(r.status===401)location.href='/login';log();day()}
+const nm=x=>String(x).replace(/_/g,' ');
+const esc2=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+// the log in a guard's words. What isn't here (fingerprints, pieces of a track joined up) is in the report, not on this screen
+const TELL={alert_opened:(e,d)=>`Alert ${e.alert_id}: possible drone${(d.cameras||[]).length?' on '+d.cameras.map(nm).join(', '):d.by?' by its ID signal':''}`,alert_lost:e=>`Alert ${e.alert_id}: out of sight`,alert_reacquired:e=>`Alert ${e.alert_id}: back in sight`,alert_reopened:e=>`Alert ${e.alert_id}: opened again`,alert_auto_rejected:e=>`Alert ${e.alert_id}: mainship ruled it out`,alert_known_aircraft:(e,d)=>`Alert ${e.alert_id}: known aircraft ${d.callsign||''}`,
+  decision:(e,d)=>`Alert ${e.alert_id}: ${d.operator} said ${d.decision==='confirm'?'it is a drone':"it isn't a drone"}`,remote_id_matched:e=>`Alert ${e.alert_id}: matched to its ID signal`,no_remote_id:e=>`Alert ${e.alert_id}: no ID signal from it`};
+async function log(){try{const ev=await (await fetch('/api/events?limit=80')).json();$('log').innerHTML=ev.filter(e=>TELL[e.kind]).slice(0,25).map(e=>`<div><time>${(e.at||'').slice(11,16)}</time><span>${esc2(TELL[e.kind](e,JSON.parse(e.data||'{}')))}</span></div>`).join('')||'Nothing yet.'}catch(e){}}
+// the last 24 hours: one mark per alert, newest at the right
+async function day(){try{const A=await (await fetch('/api/alerts?limit=300')).json(),t=Date.now(),X=x=>100*(1-(t-x)/864e5),D=$('day');let h='';for(const k of[24,18,12,6,0]){const d=new Date(t-k*36e5);h+=`<i style="left:${Math.min(97,Math.max(3,100-k/.24))}%">${k?String(d.getHours()).padStart(2,'0')+':00':'now'}</i>`}
+  for(const a of A){const x=new Date(a.opened_at).getTime();if(a.status==='merged'||!(t-x<864e5))continue;h+=`<a class="${a.decision||(a.status==='auto_rejected'?'':'none')}" style="left:${X(x)}%" href="/history#a${a.id}" title="${a.opened_at.slice(11,16)} alert ${a.id}: ${a.decision==='confirm'?'a drone':a.decision==='dismiss'?'not a drone':'not answered yet'}"></a>`}
+  D.innerHTML=h;LASTA=A.find(a=>a.decision==='confirm')||null}catch(e){}}
+// saying yes IS the plan's first step when that step is to look at the picture, so it is ticked with the answer
+async function yes1(t){await decide(t.alert.id,'confirm');const s=(t.steps||[])[0];if(s&&!s.by&&/^look at the picture/i.test(s.text)){STEPS[t.alert.id]=t.steps;tick(t.alert.id,0,true)}}
+let LASTA=null,DO={};
+const SAW=a=>{const d=new Date(a.opened_at),n=new Date();return(d.toDateString()===n.toDateString()?'today':d.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'short'}))+' at '+a.opened_at.slice(11,16)};
+/* One line: what is happening and what to do. The order matters: what is in the sky first, then what is broken, then what is unfinished. */
+function now(){const all=S.targets.concat((S.heard||[]).map(t=>({...t,cameras:[]}))),can=ME.role!=='viewer',cams=S.cameras,live=cams.filter(c=>c.state==='live'&&!c.dark),bad=cams.filter(c=>c.state!=='live'||c.dark);let k='',h='',p='',b=[];DO={};
+  const ask=all.find(t=>t.alert&&t.alert.status==='open'&&!t.alert.decision&&!(t.verdict&&t.verdict.rejected)),yes=all.find(t=>t.alert&&t.alert.status==='open'&&t.alert.decision==='confirm'),maybe=S.targets.find(t=>t.possible&&t.live);
+  const next=t=>(t.steps||[]).findIndex(x=>!x.by);
+  const dead=(S.trouble||[]).find(x=>x.what==='loop');if(dead){k='red';h='Alerts are not working';p='Restart mainship now. Until then, watch the cameras yourself.'}
+  else if(ask){k='red';h='Possible drone'+(ask.cameras.length?' on '+ask.cameras.map(nm).join(', '):', by its ID signal');p=(ask.cameras.length&&ask.cameras.every(c=>c==='Sample')?'This is the sample clip. Try the buttons: press yes.':can?'Look at the picture. Is it a drone?':'Tell the person on duty.');if(can){DO.y=()=>yes1(ask);DO.n=()=>decide(ask.alert.id,'dismiss');b=[['y',"Yes, it's a drone",'Y',1],['n','No','N']]}}
+  else if(yes){const i=next(yes);k='red';h='Drone'+(yes.cameras.length?' on '+yes.cameras.map(nm).join(', '):'')+(yes.going?', flying '+yes.going.side:'');if(i>=0){p='Next: '+yes.steps[i].text;if(can){STEPS[yes.alert.id]=yes.steps;DO.d=()=>tick(yes.alert.id,i,true);b=[['d','Done','D',1]]}}else p=yes.steps&&yes.steps.length?'Every step of the plan is done. Keep watching.':'You said it is a drone. Keep it in view.'}
+  else if(!cams.length){h='No cameras yet';p='Nothing is being watched.'}
+  else if(!live.length){const s=cams.every(c=>c.state==='starting');k=s?'':'amber';h=s?'Starting':'Not watching';p=s?'The cameras are connecting. This takes up to a minute.':bad.map(c=>nm(c.id)+': '+(c.dark?'too dark to see':why(c))).join(' · ')}
+  else if((S.trouble||[]).length){k='amber';h='Watching, but mainship needs you';p=S.trouble[0].text}
+  else if(maybe){k='amber';h='Checking something on '+maybe.cameras.map(nm).join(', ');p='Not sure yet. It alerts if it looks like a drone for long enough.'}
+  else if(bad.length){k='amber';h=`Watching with ${live.length} of ${cams.length} cameras`;p=bad.map(c=>nm(c.id)+': '+(c.dark?'too dark to see':why(c))).join(' · ')}
+  else if(S.counts.unchecked){const n=S.counts.unchecked;h='Nothing in the sky now';p=n===1?'One earlier alert still needs an answer: was it a drone?':n+' earlier alerts still need an answer: were they drones?';b=[['a','Answer '+(n===1?'it':'them'),'',1]];DO.a=()=>location.href='/history?show=none'}
+  else if(cams.every(c=>c.id==='Sample')){h='Nothing in the sky';p='This is the sample clip, not your camera.'}
+  else{h='Nothing in the sky';p=(cams.length===1?'One camera':cams.length+' cameras')+' watching.'+(LASTA?' Last drone: '+SAW(LASTA)+'.':'')}
+  const N=$('now');N.className='now '+k;if($('nowh').textContent!==h)$('nowh').textContent=h;if($('nowp').textContent!==p)$('nowp').textContent=p;document.title=(k==='red'?'● ':'')+h+' · mainship';
+  const key=JSON.stringify(b);if(N.dataset.b!==key){N.dataset.b=key;$('nowb').innerHTML=b.map(([d,t,c,f])=>`<button data-do="${d}" class="${f?'pri':''}">${esc2(t)}${c?`<kbd>${c}</kbd>`:''}</button>`).join('')}}
+$('nowb').onclick=e=>{const b=e.target.closest('button');if(b&&DO[b.dataset.do])DO[b.dataset.do]()};
+$('smp').onclick=async()=>{const b=$('smp'),m=$('smpm');b.disabled=true;m.textContent='Getting a short clip of a real drone (16 MB)…';try{const r=await fetch('/api/setup/sample',{method:'POST'});if(r.status===401){location.href='/login';return}const j=await r.json().catch(()=>({}));m.textContent=r.ok?'':j.detail||'Try again';}catch(e){m.textContent='Try again'}b.disabled=false};
+let V='pic',PICK=null;try{V=localStorage.getItem('ms-view')||'pic'}catch(e){}
+const setView=v=>{V=v;try{localStorage.setItem('ms-view',v)}catch(e){}solo()};
+$('view').onclick=e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v)};
+const menu=o=>{$('mnu').hidden=!o;$('mbtn').setAttribute('aria-expanded',o)};$('mbtn').onclick=()=>menu($('mnu').hidden);addEventListener('click',e=>{if(!e.target.closest('.menu'))menu(false)});$('keys').onclick=()=>{menu(false);$('help').hidden=false};$('help').onclick=()=>$('help').hidden=true;
+addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.repeat||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;const k=e.key.toLowerCase();
+  if(k==='escape'){menu(false);$('help').hidden=true;$('big').style.display='none'}else if(DO[k]&&k!=='a'){e.preventDefault();DO[k]()}else if(k==='m')setView(V==='pic'?'map':'pic');else if(k==='h')location.href=$('hist').href;else if(k==='?')$('help').hidden=!$('help').hidden;else if(/^[1-9]$/.test(k)&&S&&S.cameras[k-1]){PICK={id:S.cameras[k-1].id,at:Date.now()};setView('pic')}});
 // mainship itself has a problem: never hide it behind a quiet sky
 function broken(){return(S.trouble||[]).map(x=>`<div class="card alert"><div class="top"><h3>Mainship needs you</h3></div><div class="note" style="color:var(--ink)">${String(x.text).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')}</div></div>`).join('')}
 // the computer can't look often enough: say it, and what to do about it
@@ -235,19 +302,20 @@ function tooSlow(){const b=S.cameras.filter(c=>c.state==='live'&&c.behind);if(!b
   return `<div class="empty" style="color:var(--amber)">This computer is too slow for ${n===1?'this camera':n+' cameras'}: about ${s} seconds between looks, so a drone can be missed. ${n===1?'Use a faster computer, best with a graphics card, or a smaller stream from the camera.':'Watch fewer cameras on it, or use a faster computer, best with a graphics card.'}</div>`}
 const why=c=>c.why||(c.state==='starting'?'loading the model, up to a minute':c.state);
 let camsBuilt='';
-function camStrip(){if(!S)return;const ids=S.cameras.map(c=>c.id).join();if(camsBuilt!==ids){$('cams').innerHTML=S.cameras.map(c=>`<div class="cam" onclick="big('${c.id}')"><img id="img-${c.id}"><span>${c.id.toUpperCase()}</span><i id="st-${c.id}"></i></div>`).join('');camsBuilt=ids}
-  for(const c of S.cameras){$('img-'+c.id).src=`/api/cameras/${c.id}.jpg?${Date.now()}`;$('st-'+c.id).textContent=c.state==='live'&&c.dark?'too dark to see: no alerts':c.state==='live'?c.fps+' looks/s'+(c.slow?' · slow':''):why(c)}}
+function camStrip(){if(!S)return;const ids=S.cameras.map(c=>c.id).join();if(camsBuilt!==ids){$('cams').innerHTML=S.cameras.map(c=>`<div class="cam" onclick="pick('${c.id}')" ondblclick="big('${c.id}')" title="Click to show it large"><img alt="" id="img-${c.id}"><span>${nm(c.id).toUpperCase()}</span><i id="st-${c.id}"></i></div>`).join('');camsBuilt=ids}
+  for(const c of S.cameras){$('img-'+c.id).parentNode.classList.toggle('on',V==='pic'&&SHOWN===c.id);$('img-'+c.id).src=`/api/cameras/${c.id}.jpg?${Date.now()}`;$('st-'+c.id).textContent=c.state==='live'&&c.dark?'too dark to see: no alerts':c.state==='live'?(c.slow||c.behind?'slow':'live')+(c.held_back?` · ${c.held_back} ruled out`:'')+(c.second_look==='failed'?' · second look failed':''):why(c)}}
 // no camera has a position yet: the map would be empty, so show the live picture (the camera with an alert first)
-function solo(){if(!S)return;const none=!S.cameras.length;$('first').hidden=!none;if(none){$('solo').hidden=true;$('zoom').style.display=$('clock').style.display='none';return}
-  const on=S.cameras.length>0&&S.cameras.every(c=>c.placed===false);$('solo').hidden=!on;$('zoom').style.display=$('clock').style.display=on?'none':'';if(!on)return;
-  const a=S.targets.find(t=>t.live&&t.alert&&!t.alert.decision&&!t.verdict.rejected),c=S.cameras.find(c=>a&&a.cameras.includes(c.id))||S.cameras.find(c=>c.state==='live')||S.cameras[0];
-  $('soloname').textContent=c.id.toUpperCase()+(c.state==='live'?'':' · '+(why(c)));const im=$('soloimg');if(!im._busy){im._busy=1;im.onload=im.onerror=()=>im._busy=0;im.src=`/api/cameras/${c.id}.jpg?${Date.now()}`}}
+function solo(){if(!S)return;const none=!S.cameras.length;$('first').hidden=!none;$('view').hidden=none||S.cameras.every(c=>c.placed===false);if(none){$('solo').hidden=true;$('zoom').style.display=$('clock').style.display='none';return}
+  const on=V==='pic'||S.cameras.every(c=>c.placed===false);for(const b of $('view').children)b.classList.toggle('on',(b.dataset.v==='pic')===on);$('solo').hidden=!on;$('zoom').style.display=$('clock').style.display=on?'none':'';if(!on)return;
+  const hot=S.targets.filter(t=>t.live&&t.alert&&!t.verdict.rejected),a=hot.find(t=>!t.alert.decision)||hot.find(t=>t.alert.decision==='confirm'),held=PICK&&(!a||Date.now()-PICK.at<20000)?S.cameras.find(c=>c.id===PICK.id):null,c=held||S.cameras.find(c=>a&&a.cameras.includes(c.id))||S.cameras.find(c=>c.state==='live')||S.cameras[0];
+  SHOWN=c.id;$('soloname').textContent=nm(c.id).toUpperCase()+(c.state==='live'?'':' · '+(why(c)));const im=$('soloimg');if(!im._busy){im._busy=1;im.onload=im.onerror=()=>im._busy=0;im.src=`/api/cameras/${c.id}.jpg?${Date.now()}`}}
+let SHOWN=null;function pick(id){PICK={id,at:Date.now()};setView('pic')}
 function big(id){$('big').style.display='flex';const im=$('bigimg');im.src=`/api/cameras/${id}/mjpeg`}
 document.getElementById('zoom').onclick=e=>{const b=e.target.closest('button');if(!b)return;R=+b.dataset.r;document.querySelectorAll('#zoom button').forEach(x=>x.classList.toggle('on',x===b));draw()};
-document.querySelector('#zoom button[data-r="4"]').classList.add('on');
+document.querySelector('#zoom button[data-r=".2"]').classList.add('on');
 function connect(){const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');
   ws.onopen=()=>{$('conn').textContent='LIVE';$('conn').className='chip live'};
   ws.onclose=e=>{if(e.code===4401){location.href='/login';return}$('conn').textContent='OFFLINE';$('conn').className='chip off';setTimeout(connect,2000)};
   ws.onmessage=m=>{S=JSON.parse(m.data)}}
-size();who();connect();setInterval(cards,500);setInterval(camStrip,700);setInterval(solo,80);setInterval(log,2000);(function loop(){draw();requestAnimationFrame(loop)})();
+size();who();connect();setInterval(cards,500);setInterval(camStrip,700);setInterval(solo,80);setInterval(log,2000);day();log();setInterval(day,15000);(function loop(){draw();requestAnimationFrame(loop)})();
 </script></body></html>

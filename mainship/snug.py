@@ -8,6 +8,9 @@ def snug(frame, box, near=None):
     Returns (x0, y0, x1, y1), or None when nothing stands out clearly enough (then draw the detector's box)."""
     b = _small(frame, box, near); d = tuple(float(v) for v in box[:4])
     if b is None or (b[2] - b[0]) * (b[3] - b[1]) > 0.3 * (d[2] - d[0]) * (d[3] - d[1]): return b
+    w, h = d[2] - d[0], d[3] - d[1]
+    if w >= 40 and w >= 1.8 * h and b[2] - b[0] < 0.25 * w:                # a flat box already fits a drone seen from the side. Measured on 11 clips, 2 Jan 2027: real fits keep 58% of its width or more, one motor or a leaf 12% or less
+        return _solid(frame, d) or (d if _full(frame, d, b) else _dark(frame, d))
     return _solid(frame, d) or (d if _full(frame, d, b) else _dark(frame, d) or b)         # only a part of the detector's box: a far drone in a loose box, or the leg of a close one?
 
 def _full(frame, box, part):
