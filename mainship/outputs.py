@@ -17,6 +17,9 @@ Sending never blocks detection: records go on a queue and one background thread 
 drops the oldest record and counts it. A record for an object is sent at most every `interval_s` seconds, but at once
 when its alert opens, changes status or gets an operator's decision.
 
+A webhook or Milestone server that doesn't answer misses ordinary records, but never an alert: those are kept for a day and sent,
+with their own time, as soon as it answers again. MQTT keeps them by itself. TAK (CoT over UDP) has no answer to wait for.
+
 mainship only detects and reports. A record says what the cameras saw; it is not a decision about what the object is
 for, and the CoT affiliation is always 'unknown' ('u'), never hostile.
 """
@@ -95,24 +98,56 @@ def _esc(s):
 
 class Sink(threading.Thread):
     """Base output: a bounded queue and one sending thread. Subclasses implement send(list_of_records)."""
+    KEEP = False; KEEP_S, KEEP_MAX, WAIT_S = 86400.0, 500, (2.0, 60.0)         # keep undelivered alerts? how long, how many, and the first and longest wait between tries
     def __init__(self, cfg):
         super().__init__(daemon=True)
+        self.held = {}; self.lock = threading.Lock(); self.wait = self.WAIT_S[0]; self.again = 0.0
         self.cfg = cfg; self.q = queue.Queue(maxsize=int(cfg.get("queue", 1000)))
         self.stats = dict(sent=0, dropped=0, errors=0, last_error=None); self.stop = False
     def put(self, recs):
         if not recs: return
         try: self.q.put_nowait(recs)
         except queue.Full:
-            try: self.q.get_nowait(); self.stats["dropped"] += 1
+            try: self._hold(self.q.get_nowait()); self.stats["dropped"] += 1
             except queue.Empty: pass
             self.q.put_nowait(recs)
     def run(self):
         while not self.stop:
             try: recs = self.q.get(timeout=0.5)
-            except queue.Empty: continue
-            try: self.send(recs); self.stats["sent"] += len(recs)
-            except Exception as e:     # an output that is down must never stop detection
-                self.stats["errors"] += 1; self.stats["last_error"] = f"{type(e).__name__}: {e}"[:200]
+            except queue.Empty: recs = None
+            if recs is not None:
+                self._settle(recs)
+                if self._out(recs): self.again = 0.0                          # it answers again: no need to wait
+                else: self._hold(recs)
+            if self.held and time.monotonic() >= self.again: self._catch_up()
+    def _out(self, recs):
+        try: self.send(recs); self.stats["sent"] += len(recs)
+        except Exception as e:     # an output that is down must never stop detection
+            self.stats["errors"] += 1; self.stats["last_error"] = self.failed = f"{type(e).__name__}: {e}"[:200]; return False
+        if self.stats["last_error"] is not None and self.stats["last_error"] == getattr(self, "failed", None): self.stats["last_error"] = None      # over: don't show it as broken for ever
+        return True
+    def _settle(self, recs):
+        """Somebody said "not a drone" before the alert got through: nobody else needs to be woken for it."""
+        ids = {r["alert"]["id"] for r in recs if (r.get("alert") or {}).get("decision") == "dismiss"}
+        if ids:
+            with self.lock: self.held = {k: v for k, v in self.held.items() if k[0] not in ids}
+    def _hold(self, recs):
+        if not self.KEEP: return
+        with self.lock:
+            for r in recs:
+                a = r.get("alert")
+                if a and not r.get("test"): self.held.setdefault((a["id"], a.get("status"), a.get("decision")), (time.monotonic(), r))      # the first of each: it has the time it happened
+            while len(self.held) > self.KEEP_MAX: self.held.pop(next(iter(self.held)))
+            self.stats["waiting"] = len(self.held)
+    def _catch_up(self):
+        now = time.monotonic()
+        with self.lock:
+            self.held = {k: v for k, v in self.held.items() if now - v[0] < self.KEEP_S}; todo = list(self.held.items())[:20]
+        if todo and not self._out([v[1] for _, v in todo]): self.again = now + self.wait; self.wait = min(self.wait * 2, self.WAIT_S[1]); return
+        self.wait = self.WAIT_S[0]; self.again = 0.0
+        with self.lock:
+            for k, _ in todo: self.held.pop(k, None)
+            self.stats["waiting"] = len(self.held)
     def close(self): pass
 
 
@@ -123,6 +158,7 @@ class JsonlSink(Sink):
 
 
 class WebhookSink(Sink):
+    KEEP = True
     def send(self, recs):
         req = urllib.request.Request(self.cfg["url"], data=json.dumps(recs).encode(), method="POST",
                                      headers={"Content-Type": "application/json", **self.cfg.get("headers", {})})
@@ -200,6 +236,7 @@ class MilestoneSink(Sink):
     """Milestone XProtect: one analytics event per camera when an alert opens, so XProtect can raise an alarm on that camera.
     `cameras` maps mainship camera ids to XProtect cameras. Port 9090 must be enabled in the Management Client
     (Tools > Options > Analytics Events) and should only accept mainship's address: it has no login."""
+    KEEP = True
     def __init__(self, cfg, conn=None):
         super().__init__(cfg)
         self.host, self.port = cfg.get("host", "localhost"), int(cfg.get("port", 9090))

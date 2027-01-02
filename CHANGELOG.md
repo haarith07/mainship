@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **An alert isn't lost when the other system is down.** If Milestone or your webhook doesn't answer, mainship keeps the alert for a day and sends it, with its own time, when it
+  answers again. If somebody says "not a drone" first, nobody else is woken. The console also stops calling a system "down" once it works again.
 - **See it work before you own a camera.** On the empty screen, press "Or see it on a sample first": a short film of a real drone plays as if it were a camera, and mainship
   finds it. Sample alerts never ring your phone, and never count in reports.
 - **A new main screen.** One line says what is happening and one button says what to do next. The picture comes first, and the log is in plain words. Keys: Y, N, D, M, 1 to 9, H.

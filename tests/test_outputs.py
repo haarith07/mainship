@@ -153,3 +153,37 @@ def test_cot_uid_is_safe_and_only_confirmed_by_default():
     assert [r["target_id"] for r in cap.got[0]] == [6]
     o = Outputs([dict(kind="cot", host="127.0.0.1", port=9), dict(kind="jsonl", path="/dev/null")], SITE)
     assert [s.only_confirmed for s, _ in o.sinks] == [True, False]; o.close()
+
+class Flaky(Sink):
+    """A server that is down until told otherwise."""
+    KEEP = True; WAIT_S = (0.1, 0.2)
+    def __init__(self): super().__init__({}); self.up = False; self.got = []
+    def send(self, recs):
+        if not self.up: raise OSError("no route to host")
+        self.got += recs
+
+def _wait(f, s=6.0):
+    end = time.time() + s
+    while time.time() < end and not f(): time.sleep(0.05)
+    return f()
+
+def test_an_alert_waits_for_a_server_that_is_down():
+    k = Flaky(); out = Outputs([], SITE, sinks=[(k, 0)])
+    out.publish(state(target()), wall=100.0); out.publish(state(target(alert=dict(id=4, status="open"))), wall=101.0)
+    out.publish(state(target(alert=dict(id=4, status="open"))), wall=103.0)
+    assert _wait(lambda: k.stats["errors"] >= 4) and k.stats["waiting"] == 1 and k.stats["last_error"]
+    k.up = True; assert _wait(lambda: k.got); out.close()
+    assert [r["alert"]["id"] for r in k.got] == [4] and k.got[0]["time"].startswith("1970-01-01T00:01:41")        # once, with the time it happened
+    assert k.stats["waiting"] == 0 and k.stats["last_error"] is None                # and it no longer says "down"
+
+def test_an_alert_ruled_out_meanwhile_does_not_wake_anybody():
+    k = Flaky(); out = Outputs([], SITE, sinks=[(k, 0)])
+    out.publish(state(target(alert=dict(id=4, status="open"))), wall=100.0); assert _wait(lambda: k.stats.get("waiting"))
+    out.publish(state(target(alert=dict(id=4, status="open", decision="dismiss"))), wall=101.0); assert _wait(lambda: ("dismiss" in [x[2] for x in k.held]))
+    k.up = True; assert _wait(lambda: k.got); out.close()
+    assert [r["alert"]["decision"] for r in k.got] == ["dismiss"]
+
+def test_alerts_survive_a_full_queue():
+    k = Flaky(); k.q.maxsize = 1
+    k.put([dict(target_id=1, alert=dict(id=9, status="open"))]); k.put([dict(target_id=2, alert=None)]); k.put([dict(target_id=3, alert=None)])
+    assert list(k.held) == [(9, "open", None)]
