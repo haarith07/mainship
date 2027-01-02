@@ -5,7 +5,7 @@ Off until its address is given in the console (Cameras > Frigate). Then:
   - an alert on one of them becomes a "drone" event in Frigate, with a snapshot and Frigate's own recording, and ends when the alert ends
 Everything stays on your network. The login is kept in frigate.json next to the site file."""
 import json, os, re, ssl, threading, time, urllib.error, urllib.parse, urllib.request
-from . import camera_cli, cameras
+from . import keep, camera_cli, cameras
 
 LOOK_S = 0.5
 
@@ -82,9 +82,7 @@ class Frigate:
             return c if isinstance(c, dict) and c.get("url") else {}
         except (OSError, ValueError): return {}
     def _write(self):
-        part = self.file + ".part"
-        with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f: json.dump(self.cfg, f)
-        os.replace(part, self.file)
+        keep.write(self.file, json.dumps(self.cfg), private=True)
     def connect(self, address, username="", password=""):
         cfg = dict(url=tidy(address), username=str(username).strip(), password=str(password), cameras={}, open={})
         try:

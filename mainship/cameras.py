@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
+from . import keep
 
 LIVE = ("rtsp://", "rtsps://", "http://", "https://", "rtmp://", "udp://", "tcp://", "srt://")
 
@@ -427,9 +428,7 @@ def add_to_site(path, entry):
     _write(path, new)
 
 def _write(path, new):
-    tmp = path + ".tmp"
-    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f: f.write(new)
-    os.replace(tmp, path)
+    keep.write(path, new, private=True)
 
 def remove_from_site(path, cid):
     """Take one camera out of a site file, leaving the rest and its comments as they are."""

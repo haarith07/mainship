@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Security:** a power cut at the wrong moment could leave the login secret empty, and logins signed with an empty secret can be forged. An empty or short secret is now
+  replaced, and everybody signs in again. Taking away somebody's role works at once, not at their next sign-in.
+- Settings files survive a power cut: there is never half a file. A ruined calibration file no longer stops the start.
 - **mainship never goes blind without saying so.** One error in the detector or the log could end the watching while the console still said "live". Now it carries on after an
   error, and the console, `/healthz` and your phone say when a camera isn't really being watched.
 - **A full or broken disk no longer stops alerts.** The log moves into memory and is written back when there is room. A log a power cut ruined is put aside, never deleted.

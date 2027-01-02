@@ -8,7 +8,7 @@ holds up detection, and alerts wait in the database until the connection is back
 import base64, json, os, re, threading, time, urllib.error, urllib.request
 from datetime import datetime
 import cv2
-from . import __version__
+from . import keep, __version__
 from .cameras import is_live
 
 URL = "https://www.mainship.co/api/cloud/device"       # www: the bare name only redirects there, and the key never follows a redirect
@@ -50,9 +50,7 @@ class Cloud:
             return c if isinstance(c, dict) and KEY.fullmatch(str(c.get("key"))) else {}
         except (OSError, ValueError): return {}
     def _write(self):
-        part = self.file + ".part"
-        with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f: json.dump(self.cfg, f)
-        os.replace(part, self.file)
+        keep.write(self.file, json.dumps(self.cfg), private=True)
     def connect(self, key):
         """Tries the key first. Only alerts from now on are sent: earlier ones stay here."""
         key = str(key).strip()

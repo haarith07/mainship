@@ -14,7 +14,7 @@ from .cloud import Cloud
 from .frigate import Frigate
 from .home import Home
 from .geo import site_from_cfg
-from . import feeds
+from . import keep, feeds
 from .outputs import Outputs
 from .look import Looker, Turns
 from . import light
@@ -28,7 +28,9 @@ def load_cameras(cfg, cfg_dir):
     for cam, c in zip(cams, cfg["cameras"]): cam.placed = bool(c.get("placed", True))
     cal_path = os.path.join(cfg_dir, cfg.get("calibration", "calibration.yaml"))
     if os.path.exists(cal_path):
-        cal = yaml.safe_load(open(cal_path, encoding="utf-8")) or {}
+        try: cal = yaml.safe_load(open(cal_path, encoding="utf-8")) or {}
+        except (yaml.YAMLError, UnicodeDecodeError): cal = None
+        if not isinstance(cal, dict): print(f"{os.path.basename(cal_path)} can't be read: the cameras' places come from the site file. Put them on the map again.", flush=True); cal = {}
         for c in cams:
             for k, v in (cal.get(c.id) or {}).items():
                 if k in ("azimuth", "elevation", "hfov", "roll"): setattr(c, k, float(v))
@@ -340,7 +342,7 @@ class Engine:
         self.cfg["cameras"] = [c for c in self.cfg.get("cameras") or [] if c.get("id") != cid]
         cal = (yaml.safe_load(open(self.cal_path, encoding="utf-8")) or {}) if os.path.exists(self.cal_path) else {}
         if cal.pop(cid, None):                                 # a new camera with this name must not get the old one's aim
-            with open(self.cal_path, "w", encoding="utf-8") as f: yaml.safe_dump(cal, f)
+            keep.write(self.cal_path, yaml.safe_dump(cal))
         self.store.event(self._t, "camera_removed", None, camera=cid, by=by)
 
     def apply_calibration(self, cid, params, by="operator"):
@@ -349,7 +351,7 @@ class Engine:
             if k in params: setattr(cam, k, float(params[k]))
         cal = (yaml.safe_load(open(self.cal_path, encoding="utf-8")) or {}) if os.path.exists(self.cal_path) else {}
         cal[cid] = {k: round(float(getattr(cam, k)), 4) for k in ("azimuth", "elevation", "hfov", "roll")}
-        with open(self.cal_path, "w", encoding="utf-8") as f: yaml.safe_dump(cal, f)
+        keep.write(self.cal_path, yaml.safe_dump(cal))
         self.store.event(self._t, "calibration_applied", None, camera=cid, by=by, **cal[cid])
         return cal[cid]
 

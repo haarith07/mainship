@@ -6,6 +6,7 @@ Authenticator, 1Password...). Failed logins are rate-limited per IP and per user
 import base64, hashlib, hmac, json, os, secrets, struct, time, threading
 from collections import defaultdict, deque
 import yaml
+from . import keep
 
 ROLES = ("viewer", "operator", "admin")
 ITER = 200_000
@@ -63,11 +64,16 @@ def check_pw(pw, stored):
 class Auth:
     def __init__(self, users_path, secret_path):
         self.users_path = users_path
-        if not os.path.exists(secret_path):
-            with open(secret_path, "w", encoding="utf-8") as f: f.write(secrets.token_hex(32))
-            os.chmod(secret_path, 0o600)
-        self.key = open(secret_path, encoding="utf-8").read().strip().encode()
+        self.key = self._secret(secret_path)
         self.limit = RateLimit()
+    @staticmethod
+    def _secret(path):
+        """What logins are signed with. A file a power cut left empty must never become an empty key, which anybody could sign with: a short one is replaced, and everybody signs in again."""
+        try:
+            with open(path, encoding="utf-8") as f: k = f.read().strip()
+        except (OSError, UnicodeDecodeError): k = ""
+        if len(k) < 32: k = secrets.token_hex(32); keep.write(path, k, private=True)
+        return k.encode()
     def users(self):
         return (yaml.safe_load(open(self.users_path, encoding="utf-8")) or {}).get("users", {}) if os.path.exists(self.users_path) else {}
     def login(self, name, pw, code=None, ip="?"):
@@ -96,13 +102,13 @@ class Auth:
             body, sig = tok.rsplit(".", 1)
             if not hmac.compare_digest(sig, hmac.new(self.key, body.encode(), hashlib.sha256).hexdigest()): return None
             d = json.loads(base64.urlsafe_b64decode(body))
-            if d["exp"] < time.time() or d["u"] not in self.users(): return None
-            return dict(name=d["u"], role=d["r"])
+            u = self.users().get(d["u"])
+            if d["exp"] < time.time() or not u: return None
+            return dict(name=d["u"], role=u.get("role", "viewer"))             # as it is now, not as it was at sign-in
         except Exception: return None
 
 def add_user(path, name, pw, role, totp_secret=None):
     if role not in ROLES: raise ValueError(f"role must be one of {ROLES}")
     data = (yaml.safe_load(open(path, encoding="utf-8")) or {}) if os.path.exists(path) else {}
     data.setdefault("users", {})[name] = dict(hash=hash_pw(pw), role=role, **({"totp": totp_secret} if totp_secret else {}))
-    with open(path, "w", encoding="utf-8") as f: yaml.safe_dump(data, f)
-    os.chmod(path, 0o600)
+    keep.write(path, yaml.safe_dump(data), private=True)

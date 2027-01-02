@@ -9,7 +9,7 @@ console (Home Assistant). It stays on your network: nothing goes to mainship.co.
 If mainship stops or loses the network, all of them turn "unavailable", so a silent detector never looks like an empty sky.
 The broker's password is kept in home.json next to the site file."""
 import json, os, re, threading, time, uuid
-from . import __version__
+from . import keep, __version__
 from .cloud import BAD
 
 LOOK_S, TEST_S = 0.5, 5.0
@@ -53,9 +53,7 @@ class Home:
             return c if isinstance(c, dict) and c.get("host") and c.get("id") else {}
         except (OSError, ValueError): return {}
     def _write(self):
-        part = self.file + ".part"
-        with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f: json.dump(self.cfg, f)
-        os.replace(part, self.file)
+        keep.write(self.file, json.dumps(self.cfg), private=True)
     def connect(self, host, port=1883, username="", password="", tls=False):
         host = re.sub(r"^\w+://", "", str(host).strip()).rstrip("/"); m = re.fullmatch(r"(.+):(\d+)", host)
         if m and ":" not in m[1]: host, port = m[1], m[2]
